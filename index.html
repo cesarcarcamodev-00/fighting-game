@@ -52,9 +52,10 @@
       #stick .knob { position: absolute; left: 32px; top: 32px; width: 48px; height: 48px; border-radius: 50%; background: #fff9; }
       #pads button { position: fixed; right: calc(var(--x) + env(safe-area-inset-right)); bottom: calc(var(--y) + env(safe-area-inset-bottom)); width: var(--d); height: var(--d); padding: 0; border-radius: 50%; border: 2px solid #fff7; background: #0b0e1366; color: #fff; font: 700 14px system-ui; touch-action: none; }
       #pads button.down { background: #fff6; }
-      #pads .dash::before, #pads .dash::after { position: absolute; left: 0; width: 100%; text-align: center; font-size: 11px; opacity: 0.75; }
-      #pads .dash::before { content: '▲'; top: 9px; }
-      #pads .dash::after { content: '▼'; bottom: 9px; }
+      #pads .dash { right: auto; left: calc(var(--x) + env(safe-area-inset-left)); }
+      #pads i { position: absolute; font: 11px/12px system-ui; opacity: 0.75; pointer-events: none; }
+      #pads .u, #pads .d { left: 0; width: 100%; } #pads .u { top: 9px; } #pads .d { bottom: 9px; }
+      #pads .l, #pads .r { top: calc(50% - 6px); } #pads .l { left: 7px; } #pads .r { right: 7px; }
       #hint { position: fixed; left: 50%; top: 62px; transform: translateX(-50%); padding: 6px 12px; border-radius: 6px; background: #0b0e1399; font: 600 13px system-ui; white-space: nowrap; pointer-events: none; }
       #pads .heavy { border-color: #ffd23f; }
       #pause { position: fixed; left: 50%; top: 10px; width: 48px; height: 44px; margin-left: -24px; border: 0; border-radius: 8px; background: #0b0e1366; color: #fff; font: 700 16px system-ui; }
@@ -79,9 +80,10 @@
     <div class="touch-only">
       <div id="stick"><div class="base"><div class="knob"></div></div></div>
       <div id="pads">
-        <button class="dash" data-key="ShiftLeft" style="--x: 20px; --y: 58px; --d: 90px">Dash</button>
-        <button data-key="KeyJ" data-slide style="--x: 124px; --y: 20px; --d: 86px">Light</button>
-        <button class="heavy" data-key="KeyK" data-slide style="--x: 108px; --y: 126px; --d: 82px">Heavy</button>
+        <button class="dash" data-key="ShiftLeft" style="--x: 186px; --y: 104px; --d: 92px"><i class="u">▲</i><i class="l">◀</i>Dash<i class="r">▶</i><i class="d">▼</i></button>
+        <button data-key="Space" style="--x: 20px; --y: 58px; --d: 88px">Jump<i class="d">▼</i></button>
+        <button data-key="KeyJ" style="--x: 124px; --y: 20px; --d: 86px">Light</button>
+        <button class="heavy" data-key="KeyK" style="--x: 108px; --y: 126px; --d: 82px">Heavy</button>
         <button data-key="KeyF" style="--x: 212px; --y: 82px; --d: 76px">Guard</button>
       </div>
       <div id="hint" hidden></div>
@@ -108,10 +110,10 @@
             <h2>Move and attack</h2>
             <dl>
               <dt>Left thumb</dt><dd>Move; the stick appears where you touch</dd>
-              <dt>Dash</dt><dd>Tap to dash, hold to sprint or boost</dd>
-              <dt>Dash, swipe up</dt><dd>Jump; hold for height. Again in the air: fly, then climb</dd>
-              <dt>Dash, swipe down</dt><dd>Sink while flying; flick to dive</dd>
-              <dt>Slide off Dash</dt><dd>Onto Light or Heavy: a rush, from the side the stick points. Gets round a held guard</dd>
+              <dt>Dash</dt><dd>Swipe any way to dash that way; keep holding to sprint or boost, and steer with the same thumb</dd>
+              <dt>Jump</dt><dd>Hold for height. Again in the air: fly, then hold to climb</dd>
+              <dt>Jump, drag down</dt><dd>Sink while flying; flick to dive</dd>
+              <dt>Attack in a dash</dt><dd>Rushes in from the side you dashed. Gets round a held guard</dd>
               <dt>Light</dt><dd>Up to 5 hits: two punches, three kicks</dd>
               <dt>Heavy</dt><dd>Goes through guard; after 2 hits in a row it tosses them</dd>
               <dt>Dash in a light rush</dt><dd>Feint: tap again early to break off into another dash</dd>

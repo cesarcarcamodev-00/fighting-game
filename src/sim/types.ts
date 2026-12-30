@@ -11,8 +11,6 @@ export interface Intent {
   rise: boolean;
   descend: boolean;
   jumpPressed: boolean;
-  /** A jump that goes straight up when no direction is held, whatever the run-up. */
-  hop: boolean;
   /** Leave flight and fall. */
   dropPressed: boolean;
   divePressed: boolean;

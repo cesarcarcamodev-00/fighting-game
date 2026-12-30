@@ -4,18 +4,15 @@ import { swipeOf } from '../src/helpers/swipe';
 import type { Intent } from '../src/sim/types';
 import { World } from '../src/sim/world';
 
-describe('swipes on the dash button', () => {
+describe('swipes on a button', () => {
   it('ignores a resting thumb', () => expect(swipeOf(5, -12, null)).toBe(null));
   it('reads up and down', () => {
     expect(swipeOf(6, -34, null)).toBe('up');
     expect(swipeOf(-6, 34, null)).toBe('down');
   });
-  it('leaves slides toward Light and Heavy alone', () => {
-    // Offsets of the two buttons from Dash in the layout, part-way and all the way.
-    for (const share of [0.3, 0.6, 1]) {
-      expect(swipeOf(-102 * share, 40 * share, null)).toBe(null);
-      expect(swipeOf(-84 * share, -64 * share, null)).toBe(null);
-    }
+  it('leaves sideways drift alone', () => {
+    expect(swipeOf(-60, 34, null)).toBe(null);
+    expect(swipeOf(60, -34, null)).toBe(null);
   });
   it('holds until the thumb comes back', () => {
     expect(swipeOf(30, -20, 'up')).toBe('up');
@@ -33,26 +30,20 @@ describe('what a swipe does to a dash', () => {
     for (let i = 0; i < frames; i++) world.step([{ ...emptyIntent(), ...held, dashPressed: i === 0, ...at(i) }, emptyIntent()]);
     return me;
   };
-  const jump = (hop: boolean) => (i: number) => ({ jumpPressed: i === 5, hop: hop && i === 5, rise: i >= 5 });
-
-  it('jumps straight up with the stick at rest', () => {
-    const before = play(5, 0, {}, () => ({})).pos.z;
-    const me = play(20, 0, {}, jump(true));
-    expect(me.pos.y).toBeGreaterThan(2);
-    expect(me.pos.z - before).toBeLessThan(1.2);
-  });
-  it('still leaps along a held direction, and with the keyboard', () => {
-    const before = play(5, 0, {}, () => ({})).pos.z;
-    expect(play(20, 0, { moveZ: 1 }, jump(true)).pos.z - before).toBeGreaterThan(3);
-    expect(play(20, 0, {}, jump(false)).pos.z - before).toBeGreaterThan(3);
-  });
-  it('jumps, then flies, even when touch and swipe share a frame', () => {
-    const swipe = (i: number) => {
-      const up = i === 0 || i === 20;
-      return { dashPressed: up, jumpPressed: up, hop: up, rise: true };
-    };
-    expect(play(10, 0, {}, swipe)).toMatchObject({ state: 'idle', grounded: false, flying: false });
-    expect(play(30, 0, {}, swipe)).toMatchObject({ state: 'idle', flying: true });
+  it('keeps the direction of a flick that ends before the dash can start', () => {
+    // Pressed sideways during the recovery of a landed jab, thumb already lifted when it comes out.
+    const world = new World();
+    const [me, foe] = world.fighters;
+    me.pos.set(0, 0, -0.8);
+    foe.pos.set(0, 0, 0.8);
+    let flicked = false;
+    for (let i = 0; i < 40 && me.state !== 'dash'; i++) {
+      const flick: boolean = world.hitstop > 0 && !flicked;
+      flicked ||= flick;
+      world.step([{ ...emptyIntent(), lightPressed: i === 0, dashPressed: flick, moveX: flick ? 1 : 0 }, emptyIntent()]);
+    }
+    expect(me.state).toBe('dash');
+    expect(me.dashDir.x).toBeGreaterThan(0.95);
   });
   it('dives out of an air dash, but not on the ground', () => {
     const flick = (i: number) => ({ divePressed: i === 5, descend: i >= 5 });

@@ -18,15 +18,15 @@ Run `npm run dev:phone` and open the "Network" address it prints on a phone on t
 
 | Touch | What it does |
 | --- | --- |
-| Left thumb | Move |
+| Left thumb | Move; the stick appears where you touch |
+| Dash (left) | Swipe any way to dash that way. Keep holding to sprint or boost, steering with the same thumb |
+| Jump | Hold for height. Again in the air to fly, then hold to climb |
+| Jump, drag down | Sink; a quick flick dives |
 | Light, Heavy, Guard | Tap, or hold Guard |
-| Dash | Tap to dash, hold to sprint or boost |
-| Dash, swipe up | Jump, straight up if the stick is at rest. Again in the air to fly, then hold to climb |
-| Dash, swipe down | Sink; a quick flick dives |
+| Light or Heavy in a dash | Rush attack, from the side you dashed |
 | Heavy, swipe down | Aims a toss into the ground |
-| Slide from Dash onto Light or Heavy | Rush attack, from the side the stick points |
 
-The dash starts on touch and the swipe then changes it, so vanishes and escapes keep their timing.
+A dash goes as soon as the swipe shows its direction. One without a direction waits up to 70 ms for a swipe, except in a combo or a chase, where it is instant.
 
 ## Movement
 

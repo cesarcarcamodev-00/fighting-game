@@ -8,7 +8,6 @@ export const emptyIntent = (): Intent => ({
   rise: false,
   descend: false,
   jumpPressed: false,
-  hop: false,
   dropPressed: false,
   divePressed: false,
   dashPressed: false,

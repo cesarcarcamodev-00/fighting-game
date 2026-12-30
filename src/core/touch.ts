@@ -4,16 +4,21 @@ import type { Input } from './input';
 
 const RADIUS = 56;
 const DEAD_ZONE = 0.18;
+/** Offset (px) at which the dash pad reads a direction, and how long (ms) it waits for one. */
+const AIM_AT = 12;
+const AIM_WAIT = 70;
 /** A downward swipe finished this soon (ms) is a flick, which dives. */
 const FLICK = 240;
+/** An attack this soon (ms) after a dash counts as having learned the rush. */
+const RUSH_WITHIN = 400;
 /** Shown one at a time to a new player, each until it has been done once. */
 const LESSONS = {
-  up: 'Swipe up on Dash to jump, again in the air to fly',
-  slide: 'Slide from Dash onto Light or Heavy to rush in',
-  down: 'In the air, swipe down on Dash to drop',
+  dash: 'Swipe Dash in any direction to dash that way',
+  rush: 'Tap Light or Heavy during a dash to rush in',
+  drop: 'Jump again in the air to fly; drag down on Jump to drop',
 };
 type Lesson = keyof typeof LESSONS;
-const LEARNED = 'skybreak.touch';
+const LEARNED = 'skybreak.touch.pads';
 
 /** On-screen stick and buttons. Each button stands in for a key, so the fighting rules never know the difference. */
 export class TouchControls {
@@ -26,8 +31,11 @@ export class TouchControls {
   private origin = { x: 0, y: 0 };
   /** Which button each finger is holding. */
   private fingers = new Map<number, HTMLElement>();
-  /** The finger on Dash, which can also swipe and slide. */
-  private dash: { id: number; x: number; y: number; at: number; swipe: Swipe; slid: HTMLElement | null } | null = null;
+  /** The finger on Dash. Its offset aims the dash, then steers the boost. */
+  private dash: { id: number; x: number; y: number; fired: boolean; wait: number } | null = null;
+  private dashedAt = -1e9;
+  /** The finger on Jump: held to climb, pulled down to sink. */
+  private jump: { id: number; x: number; y: number; at: number; swipe: Swipe } | null = null;
   /** The finger on Heavy: pulled down, it aims a toss into the ground. */
   private slam: { id: number; x: number; y: number; swipe: Swipe } | null = null;
   private hint = document.querySelector<HTMLElement>('#hint')!;
@@ -37,7 +45,12 @@ export class TouchControls {
   constructor(
     private input: Input,
     private onSwitch: (active: boolean) => void,
-    actions: { pause(): void; rematch(): void },
+    actions: {
+      pause(): void;
+      rematch(): void;
+      /** True when a dash only needs its timing, such as an escape or a chase, so it must not wait to be aimed. */
+      urgent(): boolean;
+    },
   ) {
     try {
       this.learned = new Set((localStorage.getItem(LEARNED) ?? '').split(' '));
@@ -57,24 +70,32 @@ export class TouchControls {
       this.base.style.left = `${e.clientX}px`;
       this.base.style.top = `${e.clientY}px`;
       this.base.classList.add('held');
+      if (this.dash) this.input.stick = { x: 0, y: 0 };
     });
     addEventListener('pointermove', (e) => e.pointerId === this.thumb && this.move(e.clientX - this.origin.x, e.clientY - this.origin.y));
     for (const button of document.querySelectorAll<HTMLElement>('#pads [data-key]')) {
       button.addEventListener('pointerdown', (e) => {
         this.fingers.set(e.pointerId, button);
         button.classList.add('down');
-        input.press(button.dataset.key!);
-        if (button.dataset.key === 'KeyK' && !this.slam) this.slam = { id: e.pointerId, x: e.clientX, y: e.clientY, swipe: null };
-        if (button.dataset.key === 'ShiftLeft' && !this.dash) {
-          this.dash = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, swipe: null, slid: null };
-        }
+        const { key } = button.dataset;
+        if (key === 'ShiftLeft') return this.startDash(e, actions.urgent());
+        input.press(key!);
+        if (key === 'Space' && !this.jump) this.jump = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, swipe: null };
+        if ((key === 'KeyJ' || key === 'KeyK') && e.timeStamp - this.dashedAt < RUSH_WITHIN) this.learn('rush');
+        if (key === 'KeyK' && !this.slam) this.slam = { id: e.pointerId, x: e.clientX, y: e.clientY, swipe: null };
       });
     }
     addEventListener('pointermove', (e) => this.slam?.id === e.pointerId && this.moveSlam(e));
-    addEventListener('pointermove', (e) => this.dash?.id === e.pointerId && this.moveDash(e));
+    addEventListener('pointermove', (e) => this.jump?.id === e.pointerId && this.moveJump(e));
+    addEventListener('pointermove', (e) => this.dash?.id === e.pointerId && this.steerDash(e.clientX, e.clientY));
     const lift = (e: PointerEvent) => {
       if (e.pointerId === this.thumb) this.releaseStick();
-      if (e.pointerId === this.dash?.id) this.releaseDash();
+      if (e.pointerId === this.dash?.id) {
+        // Lifted before it was aimed: a plain tap.
+        if (e.type === 'pointerup' && !this.dash.fired) this.fireDash();
+        this.releaseDash();
+      }
+      if (e.pointerId === this.jump?.id) this.releaseJump();
       if (e.pointerId === this.slam?.id) this.releaseSlam();
       const button = this.fingers.get(e.pointerId);
       this.fingers.delete(e.pointerId);
@@ -106,6 +127,7 @@ export class TouchControls {
   reset() {
     this.releaseStick();
     this.releaseDash();
+    this.releaseJump();
     this.releaseSlam();
     for (const button of this.fingers.values()) this.releaseButton(button);
     this.fingers.clear();
@@ -137,31 +159,58 @@ export class TouchControls {
     this.base.classList.remove('held');
   }
 
-  /** The dash has already begun; this turns it into a jump, a drop or an attack. */
-  private moveDash(e: PointerEvent) {
+  private startDash(e: PointerEvent, urgent: boolean) {
+    if (this.dash) return;
+    this.dash = { id: e.pointerId, x: e.clientX, y: e.clientY, fired: false, wait: 0 };
+    // Nothing to wait for when the stick is already giving a direction.
+    if (urgent || this.input.stick.x !== 0 || this.input.stick.y !== 0) this.fireDash();
+    else this.dash.wait = window.setTimeout(() => this.fireDash(), AIM_WAIT);
+  }
+
+  private steerDash(x: number, y: number) {
     const dash = this.dash!;
-    const under = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('#pads [data-slide]') ?? null;
-    if (under !== dash.slid) {
-      this.leaveSlide();
-      dash.slid = under;
-      if (under) {
-        under.classList.add('down');
-        this.input.press(under.dataset.key!);
-        this.learn('slide');
-      }
-    }
-    const swipe = under ? null : swipeOf(e.clientX - dash.x, e.clientY - dash.y, dash.swipe);
-    if (swipe === dash.swipe) return;
-    this.input.release('Space');
-    this.input.release('KeyC');
-    dash.swipe = swipe;
-    if (!swipe) return;
-    // Height is held at flying speed, not boosted.
+    const aim = stickVector(x - dash.x, y - dash.y, AIM_AT, 0.99);
+    const length = Math.hypot(aim.x, aim.y);
+    // The stick wins while a thumb is on it.
+    if (this.thumb !== null || length === 0) return;
+    this.input.stick = { x: aim.x / length, y: aim.y / length };
+    if (!dash.fired) this.learn('dash');
+    this.fireDash();
+  }
+
+  private fireDash() {
+    const dash = this.dash;
+    if (!dash || dash.fired) return;
+    dash.fired = true;
+    clearTimeout(dash.wait);
+    this.dashedAt = performance.now();
+    this.input.dash();
+  }
+
+  private releaseDash() {
+    if (!this.dash) return;
+    clearTimeout(this.dash.wait);
+    this.dash = null;
     this.input.release('ShiftLeft');
-    if (swipe === 'up') this.input.leap();
-    else if (e.timeStamp - dash.at < FLICK) this.input.plunge();
+    if (this.thumb === null) this.input.stick = { x: 0, y: 0 };
+  }
+
+  private moveJump(e: PointerEvent) {
+    const jump = this.jump!;
+    const swipe = swipeOf(e.clientX - jump.x, e.clientY - jump.y, jump.swipe);
+    if (swipe === jump.swipe) return;
+    jump.swipe = swipe;
+    this.input.release('KeyC');
+    if (swipe !== 'down') return;
+    this.input.release('Space');
+    if (e.timeStamp - jump.at < FLICK) this.input.plunge();
     else this.input.press('KeyC');
-    this.learn(swipe);
+    this.learn('drop');
+  }
+
+  private releaseJump() {
+    if (this.jump) this.input.release('KeyC');
+    this.jump = null;
   }
 
   private moveSlam(e: PointerEvent) {
@@ -176,20 +225,6 @@ export class TouchControls {
   private releaseSlam() {
     if (this.slam?.swipe === 'down') this.input.release('KeyC');
     this.slam = null;
-  }
-
-  private leaveSlide() {
-    const button = this.dash?.slid;
-    // Another finger may be holding the same button.
-    if (button && ![...this.fingers.values()].includes(button)) this.releaseButton(button);
-  }
-
-  private releaseDash() {
-    if (!this.dash) return;
-    this.leaveSlide();
-    this.input.release('Space');
-    this.input.release('KeyC');
-    this.dash = null;
   }
 
   private learn(lesson: Lesson) {

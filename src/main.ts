@@ -74,7 +74,14 @@ const touch = new TouchControls(
     if (active) input.locked = true;
     showMode();
   },
-  { pause: () => menu.show(), rematch },
+  {
+    pause: () => menu.show(),
+    rematch,
+    urgent() {
+      const [me] = world.fighters;
+      return me.state === 'hit' || me.state === 'launched' || me.chaseReady || me.linkWait || me.linkAge >= 0;
+    },
+  },
 );
 touch.detect();
 
