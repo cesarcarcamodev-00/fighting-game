@@ -115,9 +115,9 @@ export class Fighter {
   readonly wallNormal = new Vector3();
   /** -1..1 along the face; 0 runs straight up. */
   wallAlong = 0;
-  /** Frames left in which a dash pounces, having just left a wall. */
+  /** Frames left in which a dash is a long one, having just left a wall. */
   offWall = 0;
-  /** The running dash flies at the opponent. */
+  /** The running dash is the long one off a wall. */
   pounce = false;
   readonly orbit = { side: 1, angle: 0, arc: 0, radius: 0, height: 0 };
   /** Direction held on the ground plane, for moves that pick a side. */
@@ -576,11 +576,12 @@ export class Fighter {
       return true;
     }
     this.dashBuffer = 0;
-    // Off a wall the dash goes straight for the opponent, up or down, and much farther.
+    // Off a wall the dash is faster and farther, and still goes where it is steered.
     const pounce = this.offWall > 0;
     this.offWall = 0;
-    if (pounce) this.dashDir.subVectors(foe.pos, this.pos);
-    else wishOf(intent, this.dashDir);
+    wishOf(intent, this.dashDir);
+    // A stick still held toward the wall just left does not send the dash back into it.
+    if (pounce && this.dashDir.dot(this.wallNormal) < -WALL.into) this.dashDir.set(0, 0, 0);
     // With no direction held, a dash closes on the opponent, or dodges back from a blow on its way.
     if (this.dashDir.lengthSq() < 0.01) {
       this.dashDir.subVectors(foe.pos, this.pos);
@@ -595,8 +596,7 @@ export class Fighter {
     this.vanishReady = this.dashGap > COUNTER.vanishLockout;
     this.dashGap = 0;
     this.jumpRising = false;
-    const reach = Math.ceil(((this.pos.distanceTo(foe.pos) - CHASE.distance) / WALL.pounceSpeed) * FPS);
-    this.setState('dash', pounce ? clamp(reach, MOVE.dashFrames, WALL.pounceFrames) : MOVE.dashFrames);
+    this.setState('dash', pounce ? WALL.pounceFrames : MOVE.dashFrames);
     this.pounce = pounce;
     if (pounce) this.flying = false;
     this.host.emit({ type: 'dash', pos: centerOf(this.pos), dir: this.dashDir.clone(), power: 0.4, who: this.index });
@@ -604,12 +604,12 @@ export class Fighter {
   }
 
   private updateDash(intent: Intent, foe: Fighter) {
-    if (this.pounce) return this.updatePounce(intent, foe);
     const t = this.frame / this.duration;
     const wish = wishOf(intent);
     if (this.grounded) wish.y = 0;
+    if (this.pounce && wish.dot(this.wallNormal) < -WALL.into) wish.set(0, 0, 0);
     if (wish.lengthSq() > 0.2) turnToward(this.dashDir, wish.normalize(), MOVE.dashTurn * DT);
-    this.vel.copy(this.dashDir).multiplyScalar(MOVE.dashSpeed * (1 - t * t * 0.5));
+    this.vel.copy(this.dashDir).multiplyScalar((this.pounce ? WALL.pounceSpeed : MOVE.dashSpeed) * (1 - t * t * 0.5));
     if (intent.lockOn) this.faceFoe(foe, 0.3);
     else if (Math.hypot(this.dashDir.x, this.dashDir.z) > 0.2) {
       this.yaw = lerpAngle(this.yaw, yawOf(this.dashDir.x, this.dashDir.z), 0.3);
@@ -625,19 +625,6 @@ export class Fighter {
       this.vel.multiplyScalar(0.6);
       this.setState('idle');
     }
-  }
-
-  private updatePounce(intent: Intent, foe: Fighter) {
-    const to = foe.pos.clone().sub(this.pos);
-    const arrived = to.length() <= CHASE.distance + 0.2;
-    if (!arrived) turnToward(this.dashDir, to.normalize(), MOVE.dashTurn * DT);
-    this.vel.copy(this.dashDir).multiplyScalar(arrived ? 0 : WALL.pounceSpeed);
-    this.faceFoe(foe, 0.5);
-    if (this.frame >= MOVE.dashStrikeAt && this.tryAttack(foe)) return;
-    if (this.frame > 3 && this.tryJump(intent)) return;
-    if (!arrived && this.frame < this.duration) return;
-    this.vel.multiplyScalar(0.2);
-    this.setState('idle');
   }
 
   /** Sprint on the ground, high-speed flight in the air: speed builds and the course bends. */

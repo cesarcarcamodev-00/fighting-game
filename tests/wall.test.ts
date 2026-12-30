@@ -70,7 +70,7 @@ describe('wall running', () => {
     expect(me.pos.x).toBeLessThan(face - 1.5);
   });
 
-  it('pounces on the opponent with a dash off the wall', () => {
+  it('dashes farther off the wall, at the opponent with no steering', () => {
     const [me, foe] = world.fighters;
     climb();
     step({ jumpPressed: true });
@@ -81,7 +81,20 @@ describe('wall running', () => {
     expect(until(() => me.pos.distanceTo(foe.pos) < 2.5)).toBe(true);
   });
 
-  it('can strike out of the pounce', () => {
+  it('goes where it is steered and does not follow the opponent', () => {
+    const [me, foe] = world.fighters;
+    climb();
+    step({ jumpPressed: true });
+    for (let i = 0; i < 6; i++) step();
+    step({ dashPressed: true, moveZ: 1 });
+    const { x, z } = me.pos;
+    foe.pos.x -= 4;
+    for (let i = 0; i < 12; i++) step({ moveZ: 1 });
+    expect(me.pos.z - z).toBeGreaterThan(5);
+    expect(Math.abs(me.pos.x - x)).toBeLessThan(2.5);
+  });
+
+  it('can strike out of that dash', () => {
     const [me, foe] = world.fighters;
     climb();
     step({ jumpPressed: true });

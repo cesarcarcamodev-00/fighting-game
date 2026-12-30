@@ -120,11 +120,10 @@ export const WALL = {
   vault: 11,
   /** Frames after a wall jump in which the stick cannot pull back. */
   lock: 14,
-  /** Frames after leaving a wall in which a dash flies at the opponent. */
+  /** Frames after leaving a wall in which a dash is faster and longer. */
   window: 50,
   pounceSpeed: 38,
-  /** Longest such a dash lasts, which bounds its reach. */
-  pounceFrames: 34,
+  pounceFrames: 24,
 };
 
 /** Attacks out of a dash, boost or dive: they curve round the target and land from the side they were heading. */
