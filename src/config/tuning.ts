@@ -15,7 +15,9 @@ export interface Building {
   height: number;
 }
 
-const block = (x: number, z: number, width: number, depth: number, height: number): Building => ({ x, z, width, depth, height });
+/** The buildings below are sized in old storeys; this brings them up to scale with a person. */
+const TALLER = 1.6;
+const block = (x: number, z: number, width: number, depth: number, height: number): Building => ({ x, z, width, depth, height: height * TALLER });
 
 /** Two streets each way cross round the central plaza: their centres sit this far from the middle. */
 export const STREETS = { at: 11, width: 5 };

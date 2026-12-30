@@ -46,7 +46,7 @@ const hud = new Hud();
 const sfx = new Sfx();
 const views = [
   new FighterView(scene, { main: 0x1f8a8a, dark: 0x20262e, skin: 0xd9a47c }, 0x66e8ff),
-  new FighterView(scene, { main: 0xa8323e, dark: 0x2a2020, skin: 0xc08a63 }, 0xffa53d),
+  new FighterView(scene, { main: 0xa8323e, dark: 0x2a2020, skin: 0xc08a63, crimson: true }, 0xffa53d),
 ];
 
 const MODES: Record<string, AiMode> = { Digit1: 'passive', Digit2: 'spar', Digit3: 'fight' };

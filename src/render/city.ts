@@ -27,13 +27,13 @@ export const buildCity = (scene: Scene) => {
     const walls = [box(0, h / 2, 0, w, h, d)];
     const windows: BoxGeometry[] = [];
     // A row of separate windows on every floor, standing just proud of the walls.
-    for (let y = 3.6; y < h - 0.8; y += 2.2) {
-      for (let x = -w / 2 + 1.1; x <= w / 2 - 1; x += 1.6) windows.push(box(x, y, 0, 0.9, 1.1, d + 0.08));
-      for (let z = -d / 2 + 1.1; z <= d / 2 - 1; z += 1.6) windows.push(box(0, y, z, w + 0.08, 1.1, 0.9));
+    for (let y = 4.9; y < h - 1; y += 3.2) {
+      for (let x = -w / 2 + 1.5; x <= w / 2 - 1.4; x += 2.2) windows.push(box(x, y, 0, 1.3, 1.7, d + 0.08));
+      for (let z = -d / 2 + 1.5; z <= d / 2 - 1.4; z += 2.2) windows.push(box(0, y, z, w + 0.08, 1.7, 1.3));
     }
-    // Shop fronts and a door at street level.
-    windows.push(box(0, 1.1, 0, w - 1.4, 1.6, d + 0.06), box(0, 1.1, 0, w + 0.06, 1.6, d - 1.4));
-    const trims = [box(0, 2.3, 0, w + 0.3, 0.25, d + 0.3)];
+    // Shop fronts and a door at street level, tall enough to walk through.
+    windows.push(box(0, 1.4, 0, w - 1.4, 2.6, d + 0.06), box(0, 1.4, 0, w + 0.06, 2.6, d - 1.4));
+    const trims = [box(0, 3.15, 0, w + 0.3, 0.3, d + 0.3)];
     // The rim of the roof.
     for (const side of [-1, 1]) {
       trims.push(box(0, h + 0.08, (side * d) / 2, w + 0.3, 0.3, 0.25), box((side * w) / 2, h + 0.08, 0, 0.25, 0.3, d + 0.3));

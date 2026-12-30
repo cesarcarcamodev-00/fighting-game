@@ -91,7 +91,8 @@ export const buildStage = () => {
   // Trees and lamps are thin enough to run through.
   const trunks: BufferGeometry[] = [];
   const leaves: BufferGeometry[] = [];
-  const tree = (x: number, z: number, size: number) => {
+  const tree = (x: number, z: number, scale: number) => {
+    const size = scale * 1.6;
     trunks.push(new CylinderGeometry(0.14, 0.2, 1.4 * size, 6).translate(x, 0.7 * size, z));
     leaves.push(new IcosahedronGeometry(size, 0).translate(x, 1.4 * size + 0.6 * size, z));
   };
@@ -107,8 +108,8 @@ export const buildStage = () => {
   const kerb = at - width / 2 - 0.6;
   for (const x of [-kerb, kerb]) {
     for (const z of [-kerb, kerb]) {
-      posts.push(new CylinderGeometry(0.08, 0.12, 4, 6).translate(x, 2, z));
-      bulbs.push(new BoxGeometry(0.45, 0.25, 0.45).translate(x, 4.05, z));
+      posts.push(new CylinderGeometry(0.11, 0.17, 6.2, 6).translate(x, 3.1, z));
+      bulbs.push(new BoxGeometry(0.65, 0.35, 0.65).translate(x, 6.3, z));
       tree(x * 0.86, z * 0.62, 0.7);
     }
   }
@@ -130,7 +131,7 @@ export const buildStage = () => {
   for (let i = 0; i < 90; i++) {
     const angle = i * 2.4;
     const out = edge + 9 + ((i * 13) % 45);
-    const height = 6 + ((i * 17) % 26);
+    const height = 10 + ((i * 17) % 26) * 1.6;
     const tower = new BoxGeometry(4 + (i % 4) * 2, height, 4 + (i % 3) * 2);
     skyline[i % 3].push(tower.rotateY(-angle).translate(Math.cos(angle) * out, height / 2, Math.sin(angle) * out));
   }
