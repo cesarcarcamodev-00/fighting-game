@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { AIR_MOVES, CHASE, COMBO, COUNTER, ESCAPE, HEAVIES, LINK, MOVES, SIDESTEP, STANCE, TOSS } from '../config/tuning';
+import { AIR_MOVES, CHASE, COMBO, COUNTER, ESCAPE, HEAVIES, LINK, MOVES, RUSH, SIDESTEP, STANCE, TOSS } from '../config/tuning';
 import { centerOf, flatDistance, forwardOf, isFacing } from '../helpers/spatial';
 import { linkDamage } from '../helpers/link';
 import { aimOf, tossVelocity } from '../helpers/toss';
@@ -111,7 +111,8 @@ export class World implements FighterHost {
   private resolveMelee(a: Fighter, b: Fighter) {
     const aHits = this.connects(a, b);
     const bHits = this.connects(b, a);
-    if (aHits && bHits) {
+    const collide = a.rushing && b.rushing && a.pos.distanceTo(b.pos) < RUSH.clash;
+    if (collide || (aHits && bHits)) {
       this.clash(a, b);
       return;
     }
@@ -120,14 +121,16 @@ export class World implements FighterHost {
   }
 
   private clash(a: Fighter, b: Fighter) {
+    const rush = a.approach !== null && b.approach !== null;
     const dir = new Vector3().subVectors(b.pos, a.pos).setY(0).normalize();
-    a.vel.copy(dir).multiplyScalar(-12);
-    b.vel.copy(dir).multiplyScalar(12);
+    const recoil = rush ? 22 : 12;
+    a.vel.copy(dir).multiplyScalar(-recoil);
+    b.vel.copy(dir).multiplyScalar(recoil);
     a.setState('blockstun', 18);
     b.setState('blockstun', 18);
     this.hitstop = 14;
     const pos = centerOf(a.pos).lerp(centerOf(b.pos), 0.5);
-    this.emit({ type: 'clash', pos, dir, power: 0.9, who: 0 });
+    this.emit({ type: 'clash', pos, dir, power: 0.9, who: 0, rush });
   }
 
   private strike(att: Fighter, def: Fighter) {
@@ -150,8 +153,9 @@ export class World implements FighterHost {
     }
     // Guard stops lights, the timed slip answers heavies.
     const heavy = HEAVIES.includes(att.move);
-    // Tumbling through the air there is no front to turn toward the blow.
-    const sees = facing || def.state === 'launched';
+    // Tumbling through the air there is no front to turn toward the blow. Every heavy can be
+    // slipped, so one that circles in counts as seen too: its warning is the same.
+    const sees = facing || def.state === 'launched' || att.approach !== null;
     if (heavy && def.parryReady && def.guardAge <= COUNTER.parryWindow && sees && this.canSlip(def)) {
       this.parry(def, att, pos);
       return;
@@ -174,13 +178,15 @@ export class World implements FighterHost {
 
     att.connected = true;
     const counter = def.exposed;
+    const rush = att.approach !== null;
+    const flanked = rush && !facing && (def.state === 'guard' || def.state === 'blockstun');
     const chased = (AIR_MOVES as readonly string[]).includes(att.move);
     const scale = (counter ? COUNTER.counterHitScale : 1) * (chased ? linkDamage(att.loops) : 1);
     this.hitstop = Math.round(spec.hitstop * (counter ? 1.4 : 1));
     const power = Math.min(1, (spec.damage * scale) / 9);
     const spent = !finisher && !chased && (att.combo >= COMBO.spentAt || def.tossed);
     att.combo++;
-    this.emit({ type: 'hit', pos, dir, power, who: def.index, counter, finisher, pierced: guarding });
+    this.emit({ type: 'hit', pos, dir, power, who: def.index, counter, finisher, pierced: guarding, rush, flanked });
 
     const stun = spent ? COMBO.spentStun : Math.round(spec.stun * (counter ? 1.25 : 1));
     this.damage(def, spec.damage * scale, dir.clone().multiplyScalar(spec.push), stun);

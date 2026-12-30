@@ -20,6 +20,7 @@ const STRIKING: Record<MoveId, ('handL' | 'handR' | 'footL' | 'footR')[]> = {
   roundhouse: ['footR'],
   gutKick: ['footL'],
   heelKick: ['footR'],
+  dashStrike: ['footR'],
   heavy: ['handR'],
   finisher: ['footR'],
   airKnee: ['footR'],
@@ -43,6 +44,9 @@ export class FighterView {
   private ghostTimer = 0;
   private phase = 0;
   private streakTimer = 0;
+  private furrowTimer = 0;
+  /** Where the body was last frame. */
+  private wake = new Vector3();
 
   constructor(scene: Scene, palette: Palette, readonly energy: number) {
     this.rig = new Rig(palette);
@@ -125,7 +129,26 @@ export class FighterView {
       this.ghostTimer = 0.035;
       effects.ghost(this.rig.body.group, PHASE_RED, 0.4, false);
     }
+    const center = this.position.clone().setY(this.position.y + 1);
+    if (f.rushing) {
+      // A ribbon of light and close-packed afterimages draw the curve in the air.
+      effects.ribbon(this.wake, center, this.energy, f.telegraph ? 0.12 : 0.08);
+      if (this.ghostTimer <= 0) {
+        this.ghostTimer = 0.035;
+        effects.ghost(this.rig.body.group, this.energy, 0.32);
+      }
+    }
     const speed = f.vel.length();
+    if (f.state === 'launched' && speed > 14) {
+      effects.ribbon(this.wake, center, 0xffffff, 0.05);
+      // Thrown low enough to tear up the ground on the way.
+      this.furrowTimer -= dt;
+      if (this.position.y < 1.6 && this.furrowTimer <= 0) {
+        this.furrowTimer = 0.035;
+        effects.dust(this.position.clone().setY(0.1), 6);
+      }
+    }
+    this.wake.copy(center);
     this.streakTimer -= dt * speed;
     if (speed > 18 && this.streakTimer <= 0) {
       this.streakTimer = 2.4;

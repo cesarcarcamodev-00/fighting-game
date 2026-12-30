@@ -11,6 +11,8 @@ export interface Intent {
   rise: boolean;
   descend: boolean;
   jumpPressed: boolean;
+  /** A jump that goes straight up when no direction is held, whatever the run-up. */
+  hop: boolean;
   /** Leave flight and fall. */
   dropPressed: boolean;
   divePressed: boolean;
@@ -56,6 +58,7 @@ export type EventType =
   | 'chase'
   | 'catch'
   | 'dash'
+  | 'rush'
   | 'ko';
 
 export interface SimEvent {
@@ -73,6 +76,10 @@ export interface SimEvent {
   crater?: boolean;
   /** Went straight through a guard. */
   pierced?: boolean;
+  /** Landed out of a rush. */
+  rush?: boolean;
+  /** Came round the side of a guard. */
+  flanked?: boolean;
   /** A vanish out of the middle of a combo. */
   escape?: boolean;
   /** How many chases have been linked so far. */

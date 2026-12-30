@@ -52,6 +52,10 @@
       #stick .knob { position: absolute; left: 32px; top: 32px; width: 48px; height: 48px; border-radius: 50%; background: #fff9; }
       #pads button { position: fixed; right: calc(var(--x) + env(safe-area-inset-right)); bottom: calc(var(--y) + env(safe-area-inset-bottom)); width: var(--d); height: var(--d); padding: 0; border-radius: 50%; border: 2px solid #fff7; background: #0b0e1366; color: #fff; font: 700 14px system-ui; touch-action: none; }
       #pads button.down { background: #fff6; }
+      #pads .dash::before, #pads .dash::after { position: absolute; left: 0; width: 100%; text-align: center; font-size: 11px; opacity: 0.75; }
+      #pads .dash::before { content: '▲'; top: 9px; }
+      #pads .dash::after { content: '▼'; bottom: 9px; }
+      #hint { position: fixed; left: 50%; top: 62px; transform: translateX(-50%); padding: 6px 12px; border-radius: 6px; background: #0b0e1399; font: 600 13px system-ui; white-space: nowrap; pointer-events: none; }
       #pads .heavy { border-color: #ffd23f; }
       #pause { position: fixed; left: 50%; top: 10px; width: 48px; height: 44px; margin-left: -24px; border: 0; border-radius: 8px; background: #0b0e1366; color: #fff; font: 700 16px system-ui; }
       #again { position: fixed; left: 50%; bottom: 7%; transform: translateX(-50%); padding: 14px 28px; border: 0; border-radius: 8px; background: #ffd23f; color: #14161a; font: 700 18px system-ui; }
@@ -75,13 +79,12 @@
     <div class="touch-only">
       <div id="stick"><div class="base"><div class="knob"></div></div></div>
       <div id="pads">
-        <button data-key="KeyJ" style="--x: 98px; --y: 18px; --d: 78px">Light</button>
-        <button class="heavy" data-key="KeyK" style="--x: 88px; --y: 106px; --d: 74px">Heavy</button>
-        <button data-key="ShiftLeft" style="--x: 186px; --y: 18px; --d: 70px">Dash</button>
-        <button data-key="KeyF" style="--x: 172px; --y: 100px; --d: 66px">Guard</button>
-        <button data-key="Space" style="--x: 16px; --y: 18px; --d: 72px">Jump</button>
-        <button data-key="KeyC" style="--x: 20px; --y: 102px; --d: 56px">Down</button>
+        <button class="dash" data-key="ShiftLeft" style="--x: 20px; --y: 58px; --d: 90px">Dash</button>
+        <button data-key="KeyJ" data-slide style="--x: 124px; --y: 20px; --d: 86px">Light</button>
+        <button class="heavy" data-key="KeyK" data-slide style="--x: 108px; --y: 126px; --d: 82px">Heavy</button>
+        <button data-key="KeyF" style="--x: 212px; --y: 82px; --d: 76px">Guard</button>
       </div>
+      <div id="hint" hidden></div>
       <button id="pause" aria-label="Pause">II</button>
       <button id="again" hidden>Rematch</button>
     </div>
@@ -105,12 +108,14 @@
             <h2>Move and attack</h2>
             <dl>
               <dt>Left thumb</dt><dd>Move; the stick appears where you touch</dd>
-              <dt>Jump</dt><dd>Hold for height. In the air: fly, then climb</dd>
-              <dt>Down</dt><dd>Sink while flying; tap twice to dive</dd>
-              <dt>Dash</dt><dd>Hold to sprint or boost</dd>
+              <dt>Dash</dt><dd>Tap to dash, hold to sprint or boost</dd>
+              <dt>Dash, swipe up</dt><dd>Jump; hold for height. Again in the air: fly, then climb</dd>
+              <dt>Dash, swipe down</dt><dd>Sink while flying; flick to dive</dd>
+              <dt>Slide off Dash</dt><dd>Onto Light or Heavy: a rush, from the side the stick points. Gets round a held guard</dd>
               <dt>Light</dt><dd>Up to 5 hits: two punches, three kicks</dd>
               <dt>Heavy</dt><dd>Goes through guard; after 2 hits in a row it tosses them</dd>
-              <dt>Aim the toss</dt><dd>Stick forward is far, back is up, sides go sideways. Hold Down to slam</dd>
+              <dt>Dash in a light rush</dt><dd>Feint: tap again early to break off into another dash</dd>
+              <dt>Aim the toss</dt><dd>Stick forward is far, back is up, sides go sideways. Swipe down on Heavy to slam</dd>
               <dt>Dash after a toss</dt><dd>Chase; then Light for two hits or Heavy to spike. Dash on the ring to go again</dd>
             </dl>
           </section>
@@ -144,6 +149,8 @@
             <dl>
               <dt>Left click, J</dt><dd>Light, up to 5 hits: two punches, three kicks</dd>
               <dt>Right click, K</dt><dd>Heavy, goes through guard; after 2 hits in a row it tosses them</dd>
+              <dt>Attack in a dash</dt><dd>Curves in from the side you hold: A or D for a flank, Space for above, C for below. Gets round a held guard</dd>
+              <dt>Shift in a light rush</dt><dd>Feint: break off into another dash</dd>
               <dt>Hold to aim toss</dt><dd>W far, S or Space up, A or D sideways, C down</dd>
               <dt>Shift after a toss</dt><dd>Chase; then light for two quick hits, or heavy to spike</dd>
               <dt>Shift on the ring</dt><dd>Chase again; the timing tightens every time</dd>

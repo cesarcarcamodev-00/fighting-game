@@ -161,6 +161,27 @@ export class Effects {
     this.orbs.add(pos, color, 0.14, new Vector3(s, s, s), { grow: -s * 5 });
   }
 
+  /** Strands of light joining two points; drawn every frame they hang in the air as the curve a body flew. */
+  ribbon(from: Vector3, to: Vector3, color: number, width: number) {
+    const aim = to.clone().sub(from);
+    const length = aim.length();
+    if (length < 0.02) return;
+    aim.divideScalar(length);
+    const across = new Vector3(-aim.z, 0, aim.x);
+    if (across.lengthSq() < 0.01) across.set(1, 0, 0);
+    across.normalize();
+    const up = new Vector3().crossVectors(across, aim);
+    // Light added to bright ground turns white, so start from a deeper shade to keep the fighter's colour.
+    const shade = new Color(color);
+    const deep = shade.multiply(shade.clone()).getHex();
+    // One bright core with thinner strands around it, always in the same places so they join up.
+    for (const [x, y, share] of [[0, 0, 1], [0.24, 0.3, 0.45], [-0.24, 0.3, 0.45], [0.2, -0.45, 0.35], [-0.2, -0.45, 0.35]]) {
+      const middle = from.clone().lerp(to, 0.5).addScaledVector(across, x).addScaledVector(up, y);
+      const thick = (width * share * EFFECTS.size) / 0.025;
+      this.lines.add(middle, deep, 0.28, new Vector3(thick, thick, length * 1.08), { aim });
+    }
+  }
+
   /** Small star of light, redrawn each frame while it lasts. */
   glint(pos: Vector3, color: number, size: number) {
     for (const aim of [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)]) {

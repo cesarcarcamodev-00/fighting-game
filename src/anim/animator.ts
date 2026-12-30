@@ -15,6 +15,7 @@ const attackClips: Record<MoveId, Key[]> = {
   roundhouse: strikeClip(MOVES.roundhouse, P.roundhouseWind, P.roundhouseHit, P.stance),
   gutKick: strikeClip(MOVES.gutKick, P.gutKickWind, P.gutKickHit, P.stance),
   heelKick: strikeClip(MOVES.heelKick, P.heelKickWind, P.heelKickHit, P.stance),
+  dashStrike: strikeClip(MOVES.dashStrike, P.dashStrikeWind, P.dashStrikeHit, P.stance),
   heavy: strikeClip(MOVES.heavy, P.heavyWind, P.heavyHit, P.stance),
   finisher: strikeClip(MOVES.finisher, P.launchKickWind, P.launchKickHit, P.stance),
   airKnee: strikeClip(MOVES.airKnee, P.airKneeWind, P.airKneeHit, M.hover),
@@ -48,7 +49,7 @@ const ARMS: Joint[] = ['shoulderL', 'elbowL', 'shoulderR', 'elbowR'];
 const AIR_LEGS = new Set(['attack', 'guard', 'blockstun', 'stagger', 'hit']);
 
 /** Strikes whose legs are part of the blow, so they keep them in the air. */
-const KICKS = new Set<MoveId>([...AIR_MOVES, 'roundhouse', 'gutKick', 'heelKick', 'finisher']);
+const KICKS = new Set<MoveId>([...AIR_MOVES, 'dashStrike', 'roundhouse', 'gutKick', 'heelKick', 'finisher']);
 /** States that bring the hands up. */
 const FIGHTING = new Set(['attack', 'guard', 'blockstun', 'stagger', 'hit', 'launched', 'sidestep', 'vanish', 'chase']);
 /** Seconds the hands stay up after the last of them. */
@@ -239,6 +240,7 @@ export class Animator {
         break;
       case 'attack':
         sampleClip(out, attackClips[f.move], frame);
+        if (f.rushing) this.leanIntoRush(f);
         break;
       case 'guard':
         out.set(P.guard);
@@ -275,6 +277,13 @@ export class Animator {
         sampleClip(out, koClip, frame);
         break;
     }
+  }
+
+  /** Tips along the climb or drop and rolls into the curve. */
+  private leanIntoRush(f: Fighter) {
+    const share = clamp(f.vel.length() / 20, 0, 1);
+    const climb = this.local.y / (this.local.length() || 1);
+    addJoint(this.target, 'root', -climb * 0.8 * share, 0, clamp(-this.local.x / 26, -1, 1) * 0.6);
   }
 
   /** Legs follow the direction of travel while the torso keeps facing where the fighter looks. */

@@ -1,4 +1,4 @@
-import { CHASE, COMBO, HEAVIES, LINK, MOVES } from '../config/tuning';
+import { CHASE, COMBO, HEAVIES, LINK, MOVE, MOVES } from '../config/tuning';
 import { emptyIntent } from '../helpers/intent';
 import { flatDistance } from '../helpers/spatial';
 import type { Fighter } from './fighter';
@@ -13,6 +13,8 @@ export class Ai {
   private plan: 'approach' | 'circle' | 'attack' | 'guard' = 'approach';
   private side = 1;
   private seen = -1;
+  /** Dashing with an attack in mind: which one, and the line held to shape its curve. */
+  private rush: { heavy: boolean; x: number; z: number; rise: boolean } | null = null;
 
   think(me: Fighter, foe: Fighter): Intent {
     const intent = emptyIntent();
@@ -72,6 +74,27 @@ export class Ai {
       return intent;
     }
     if (me.state === 'attack' && me.move === 'airKnee') intent.lightPressed = me.connected;
+    if (this.rush) {
+      const { heavy, x, z, rise } = this.rush;
+      if (me.state === 'dash') {
+        move(x, z);
+        intent.rise = rise;
+        if (me.frame >= MOVE.dashStrikeAt - 1) {
+          intent.lightPressed = !heavy;
+          intent.heavyPressed = heavy;
+        }
+        return intent;
+      }
+      this.rush = null;
+    } else if (me.state === 'idle' && gap > 3.5 && gap < 11 && Math.random() < 0.006 + 0.012 * skill) {
+      // Straight in, round either side, or over the top.
+      const across = this.side * [0, 1, 1, 0.6][Math.floor(Math.random() * 4)];
+      move(dx * (1 - Math.abs(across)) - dz * across, dz * (1 - Math.abs(across)) + dx * across);
+      intent.rise = Math.random() < 0.3;
+      intent.dashPressed = true;
+      this.rush = { heavy: Math.random() < 0.3, x: intent.moveX, z: intent.moveZ, rise: intent.rise };
+      return intent;
+    }
     if (this.plan === 'approach') {
       move(dx, dz);
       intent.moveY = Math.abs(height) > 0.5 ? Math.max(-3, Math.min(3, height / (gap || 1))) : 0;

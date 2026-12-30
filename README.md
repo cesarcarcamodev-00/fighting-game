@@ -16,6 +16,18 @@ Press Esc (or P) to pause; the menu lists every control and sets the opponent. K
 
 Run `npm run dev:phone` and open the "Network" address it prints on a phone on the same Wi-Fi. While it runs, anyone on that network can open the game. Hold the phone sideways. The touch controls appear by themselves, and the pause menu lists them.
 
+| Touch | What it does |
+| --- | --- |
+| Left thumb | Move |
+| Light, Heavy, Guard | Tap, or hold Guard |
+| Dash | Tap to dash, hold to sprint or boost |
+| Dash, swipe up | Jump, straight up if the stick is at rest. Again in the air to fly, then hold to climb |
+| Dash, swipe down | Sink; a quick flick dives |
+| Heavy, swipe down | Aims a toss into the ground |
+| Slide from Dash onto Light or Heavy | Rush attack, from the side the stick points |
+
+The dash starts on touch and the swipe then changes it, so vanishes and escapes keep their timing.
+
 ## Movement
 
 | Move | How |
@@ -23,7 +35,7 @@ Run `npm run dev:phone` and open the "Network" address it prints on a phone on t
 | Jump | Space, hold for height |
 | Fly | Space again in the air, then Space / C to climb and sink. X to drop. |
 | Aim flight | W heads for the locked target, or where a free camera looks |
-| Dash | Shift plus a direction, chainable, on the ground or in the air |
+| Dash | Shift plus a direction, chainable, on the ground or in the air. Hold another direction to bend it |
 | Sprint / boost | Hold Shift out of a dash |
 | Leap | Space during a dash or sprint |
 | Meteor dive | Double-tap C in the air |
@@ -59,6 +71,18 @@ Best of three. The rules are in `src/sim/match.ts`: who may act, who won, and wh
 ## Attacks
 
 Left click (J) is light, a string of two punches and three kicks. Right click (K) is heavy and goes through guard. After two hits in a row a heavy becomes the finisher and knocks the opponent away. Further hits past five barely stun, so combos always end.
+
+### Rush attacks
+
+Attack during a dash, boost or dive to curve in on the opponent from up to 14 m away. The held direction picks the line: W straight in, A or D round to a flank, Space from above, C from below (when they are in the air). It works in the middle of a string too, so a dash can carry the next hit round to another side.
+
+- A guard that is already up turns slowly, so a flanking light gets round it. Raise it late and it faces the blow.
+- Shift early in a light rush breaks off into another dash, as a feint.
+- A heavy rush has the same red warning and the same slip timing as any other heavy.
+- Two rushes that meet head on clash and throw both fighters back.
+- A dash still gets away, and a quick jab beats a rush to the punch.
+
+The curve is in `src/helpers/approach.ts`, its numbers under `RUSH` in `src/config/tuning.ts`.
 
 ### Aimed toss and chase
 

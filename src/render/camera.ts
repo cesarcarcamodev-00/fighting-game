@@ -17,6 +17,7 @@ export class ChaseCamera {
   private roll = 0;
   private time = 0;
   private settle = 1;
+  private swoop = 0;
 
   shake(amount: number) {
     this.trauma = Math.min(1, this.trauma + amount);
@@ -62,14 +63,16 @@ export class ChaseCamera {
     this.time += dt;
     const speed = mine.vel.length();
     const rush = clamp((speed - 12) / 22, 0, 1);
-    let distance = 5.4 + rush * 1.3;
+    // Hangs back through a rush, so the curve is seen instead of cancelled out.
+    this.swoop = damp(this.swoop, mine.rushing ? 1 : 0, mine.rushing ? 14 : 4, dt);
+    let distance = 5.4 + rush * 1.3 + this.swoop * 1.4;
     const focus = new Vector3(me.x, me.y + 1.45, me.z);
     let elevation = this.pitch;
 
     if (locked) {
       const gap = flatDistance(me, foe);
       // Holding the old yaw when stacked vertically avoids the camera whipping round.
-      if (gap > 1.5) this.yaw = lerpAngle(this.yaw, yawOf(foe.x - me.x, foe.z - me.z), 1 - Math.exp(-7 * dt));
+      if (gap > 1.5) this.yaw = lerpAngle(this.yaw, yawOf(foe.x - me.x, foe.z - me.z), 1 - Math.exp(-(7 - 4.5 * this.swoop) * dt));
       elevation += clamp(-Math.atan2(foe.y - me.y, Math.max(gap, 3)) * 0.7, -0.8, 0.8);
       distance += clamp(gap * 0.12, 0, 3);
     }

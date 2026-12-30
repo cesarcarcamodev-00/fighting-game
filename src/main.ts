@@ -98,6 +98,7 @@ const present = (event: SimEvent) => {
   const from = hearFrom(chase.camera, pos);
   switch (event.type) {
     case 'hit':
+      touch.buzz(12 + power * 28);
       effects.flash(pos, 0xffffff, 0.1 + power * 0.2);
       effects.sparks(pos, dir, event.counter ? 0xff4d6d : 0xffd27a, 8 + Math.round(power * 18), 10 + power * 22);
       views[who].animator.impulse(dir, world.fighters[who].yaw, 0.35 + power);
@@ -116,15 +117,27 @@ const present = (event: SimEvent) => {
         effects.sparks(pos, dir.clone().negate(), 0x9fc4ff, 14, 14);
         sfx.crack(from);
         hud.announce('GUARD PIERCED', '#9fc4ff');
-      } else if (event.counter) hud.announce('COUNTER', '#ff4d6d');
+      } else if (event.flanked) hud.announce('FLANKED', '#7fe9ff');
+      else if (event.counter) hud.announce('COUNTER', '#ff4d6d');
+      if (event.rush) {
+        const { energy } = views[1 - who];
+        effects.flash(pos, energy, 0.55);
+        effects.shockwave(pos, dir, energy, 3 + power * 3);
+        effects.sparks(pos, dir, energy, 14, 26);
+        chase.shake(0.2);
+        chase.zoom(1);
+        slowmo = Math.max(slowmo, 0.12 + power * 0.1);
+      }
       break;
     case 'block':
+      touch.buzz(10);
       effects.sparks(pos, dir.clone().negate(), 0x9fc4ff, 8, 9);
       views[who].animator.impulse(dir, world.fighters[who].yaw, 0.2 + power * 0.3);
       chase.shake(0.15);
       sfx.block(from);
       break;
     case 'parry':
+      touch.buzz(35);
       effects.flash(pos, PHASE_RED, 0.5);
       effects.shockwave(pos, dir, PHASE_RED, 3);
       effects.sparks(pos, dir, 0xffd9c2, 16, 16);
@@ -147,6 +160,7 @@ const present = (event: SimEvent) => {
       hud.announce('STANCE BREAK', '#ffd23f', 1);
       break;
     case 'clash':
+      touch.buzz(45);
       effects.flash(pos, 0xffffff, 0.7);
       effects.shockwave(pos, dir, 0xffffff, 3.5);
       effects.sparks(pos, dir, 0xbff6ff, 20, 18);
@@ -154,6 +168,14 @@ const present = (event: SimEvent) => {
       chase.zoom(1);
       sfx.hit('heavy', from);
       sfx.crack(from);
+      if (event.rush) {
+        // Two rushes met head on: rings in every direction and the ground gives way below.
+        for (const facing of [new Vector3(0, 1, 0), new Vector3(1, 0, 0), new Vector3(0, 0, 1)]) effects.shockwave(pos, facing, 0xbff6ff, 9);
+        effects.dust(pos.clone().setY(0.1), 24);
+        chase.shake(0.5);
+        sfx.boom(from);
+        slowmo = 0.5;
+      }
       hud.announce('CLASH', '#bff6ff');
       break;
     case 'slam':
@@ -201,6 +223,12 @@ const present = (event: SimEvent) => {
       if (world.fighters[who].grounded) effects.dust(world.fighters[who].pos, 6);
       sfx.rush(from);
       break;
+    case 'rush':
+      effects.shockwave(pos, dir, views[who].energy, 2 + power * 2);
+      effects.flash(pos, views[who].energy, 0.3);
+      if (world.fighters[who].grounded) effects.dust(world.fighters[who].pos, 8);
+      sfx.rush(from, 0.35 + power * 0.2);
+      break;
     case 'chase':
       effects.flash(pos, views[who].energy, 0.5);
       effects.shockwave(pos, dir, views[who].energy, 3);
@@ -223,6 +251,7 @@ const present = (event: SimEvent) => {
       break;
     }
     case 'ko':
+      touch.buzz(120);
       sfx.boom(from);
       // The blow that decides the match gets the longest look.
       slowmo = match.wins.some((w) => w >= MATCH.winsNeeded) ? 2.6 : 1.6;

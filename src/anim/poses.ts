@@ -63,6 +63,42 @@ export const jabHit = s({
   footR: [0.2, 0, 0],
 });
 
+/** Flying side kick: whole body behind one straight leg. */
+export const dashStrikeWind = makePose({
+  root: [0.55, 0, 0],
+  hips: [0, -0.4, 0],
+  spine: [0.3, 0, 0],
+  chest: [0.12, 0.1, 0],
+  neck: [-0.7, 0.3, 0],
+  shoulderL: [0.7, 0, 0.4],
+  elbowL: [-0.4, 0, 0],
+  shoulderR: [0.8, 0, -0.4],
+  elbowR: [-0.4, 0, 0],
+  hipL: [-0.9, 0, 0.08],
+  kneeL: [1.9, 0, 0],
+  footL: [0.7, 0, 0],
+  hipR: [-1.7, 0, -0.05],
+  kneeR: [2.1, 0, 0],
+  footR: [0.1, 0, 0],
+});
+export const dashStrikeHit = makePose({
+  root: [-0.5, 0, 0],
+  hips: [0, 0.35, 0],
+  spine: [0.15, -0.1, 0],
+  chest: [0.1, -0.15, 0],
+  neck: [0.25, 0, 0],
+  shoulderL: [-0.6, 0, 0.75],
+  elbowL: [-0.7, 0, 0],
+  shoulderR: [0.75, 0, -0.65],
+  elbowR: [-0.3, 0, 0],
+  hipL: [-1.15, 0.2, 0.2],
+  kneeL: [2.1, 0, 0],
+  footL: [0.6, 0, 0],
+  hipR: [-1.25, 0, -0.05],
+  kneeR: [0.02, 0, 0],
+  footR: [-0.15, 0, 0],
+});
+
 export const crossWind = s({
   hips: [0, -0.95, 0],
   spine: [0.1, -0.25, 0],

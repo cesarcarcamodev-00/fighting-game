@@ -30,6 +30,10 @@ export const MOVE = {
   dashFrames: 15,
   dashSpeed: 34,
   dashChainAt: 8,
+  /** Frame of a dash from which an attack can come out of it. */
+  dashStrikeAt: 5,
+  /** Radians per second a dash can bend its course. */
+  dashTurn: 5,
   /** Within this distance of an attack winding up, a dash with no direction hops back instead of closing in. */
   dodgeRange: 7,
 
@@ -41,6 +45,30 @@ export const MOVE = {
 
   diveSpeed: 42,
   diveSteer: 16,
+};
+
+/** Attacks out of a dash, boost or dive: they curve round the target and land from the side they were heading. */
+export const RUSH = {
+  /** Farthest a target can be when the rush begins. */
+  reach: 14,
+  /** Radians round the target when heading straight across: past the edge of a guard. */
+  swing: 2.3,
+  /** Radians above or below when aimed there, and the steepest a rush can end. */
+  climb: 1,
+  steepest: 1.1,
+  /** Gap left on arrival, and the speed carried through it. */
+  arrive: 1.4,
+  follow: 6,
+  /** Most run-up speed that shapes the curve. */
+  drift: 34,
+  /** Speed at which the aim follows the target: a run is caught, a dash gets away. */
+  track: 16,
+  /** Last frame in which a light rush can turn into another dash. */
+  feintUntil: 10,
+  /** Share of the turn toward a circling attacker a held guard makes each frame. A fresh guard faces them. */
+  guardTurn: 0.03,
+  /** Two rushes closer than this meet in a clash. */
+  clash: 2.2,
 };
 
 export const COUNTER = {
@@ -113,8 +141,8 @@ export const LIGHTS = ['jab', 'cross', 'roundhouse', 'gutKick', 'heelKick'] as c
 export const AIR_MOVES = ['airKnee', 'airKick', 'spike'] as const;
 /** Blows that land with full weight, and those that sink into the body. */
 export const HEAVIES: readonly string[] = ['heavy', 'finisher', 'spike'];
-export const BODY_BLOWS: readonly string[] = ['roundhouse', 'gutKick', 'airKnee', 'airKick'];
-export type MoveId = (typeof LIGHTS)[number] | (typeof AIR_MOVES)[number] | 'heavy' | 'finisher';
+export const BODY_BLOWS: readonly string[] = ['roundhouse', 'gutKick', 'airKnee', 'airKick', 'dashStrike'];
+export type MoveId = (typeof LIGHTS)[number] | (typeof AIR_MOVES)[number] | 'dashStrike' | 'heavy' | 'finisher';
 
 export interface MoveSpec {
   startup: number;
@@ -138,6 +166,8 @@ export const MOVES: Record<MoveId, MoveSpec> = {
   roundhouse: { startup: 8, active: 3, recovery: 15, damage: 4, range: 2.0, lunge: 11, push: 4, hitstop: 6, stun: 24 },
   gutKick: { startup: 8, active: 3, recovery: 16, damage: 4, range: 2.0, lunge: 11, push: 4, hitstop: 6, stun: 26 },
   heelKick: { startup: 11, active: 3, recovery: 20, damage: 5, range: 2.1, lunge: 11, push: 4, hitstop: 8, stun: 27 },
+  // Opens a string from a dash. Slower than a jab, because it covers so much ground.
+  dashStrike: { startup: 15, active: 3, recovery: 20, damage: 5, range: 2.2, lunge: 14, push: 4, hitstop: 9, stun: 27 },
   heavy: { startup: HEAVY_STARTUP, active: 4, recovery: 24, damage: 9, range: 2.2, lunge: 13, push: 6, hitstop: 11, stun: 28 },
   finisher: { startup: HEAVY_STARTUP, active: 4, recovery: 26, damage: 14, range: 2.4, lunge: 16, push: 26, hitstop: 16, stun: 60 },
   // Quick enough to be certain after an instant chase; the spike is not, so it can be escaped.

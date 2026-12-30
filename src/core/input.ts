@@ -14,6 +14,7 @@ export class Input {
   private enabled = true;
   private lastDescend = -1e9;
   private dive = false;
+  private hop = false;
 
   constructor(private canvas: HTMLElement) {
     addEventListener('keydown', (e) => {
@@ -67,6 +68,18 @@ export class Input {
     this.pressed.add(code);
   }
 
+  /** Touch: jump, straight up if the stick is at rest. */
+  leap() {
+    this.press('Space');
+    this.hop = this.enabled;
+  }
+
+  /** Touch: drop to the ground. */
+  plunge() {
+    this.press('KeyC');
+    this.dive = this.enabled;
+  }
+
   /** True once per key press. */
   take(code: string) {
     return this.pressed.delete(code);
@@ -92,6 +105,7 @@ export class Input {
     intent.rise = this.held.has('Space');
     intent.descend = this.held.has('KeyC');
     intent.jumpPressed = this.pressed.has('Space');
+    intent.hop = this.hop;
     intent.dashPressed = this.any(this.pressed, 'ShiftLeft', 'ShiftRight');
     intent.dashHeld = this.any(this.held, 'ShiftLeft', 'ShiftRight');
     intent.lightPressed = this.any(this.pressed, 'Mouse0', 'KeyJ');
@@ -104,6 +118,6 @@ export class Input {
   /** Call after a simulation step has consumed the presses. */
   flush() {
     this.pressed.clear();
-    this.dive = false;
+    this.dive = this.hop = false;
   }
 }
