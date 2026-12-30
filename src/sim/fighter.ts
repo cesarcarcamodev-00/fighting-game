@@ -1,8 +1,9 @@
 import { Vector3 } from 'three';
-import { AIR_MOVES, ARENA, CHASE, COMBO, COUNTER, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, type MoveId } from '../config/tuning';
+import { AIR_MOVES, ARENA, CHASE, COMBO, COUNTER, CRASH, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, type MoveId } from '../config/tuning';
 import { approachAt, planApproach, type Approach } from '../helpers/approach';
+import { floorAt, pushOut, type Wall } from '../helpers/arena';
 import { SCRIPTS, type Spot } from '../helpers/grab';
-import { linkOpen, linkWindow } from '../helpers/link';
+import { linkCost } from '../helpers/link';
 import { clamp, damp, easeSine, lerp, lerpAngle, wrapAngle, yawOf } from '../helpers/math';
 import { centerOf, flatDistance, forwardOf, turnToward, wishOf } from '../helpers/spatial';
 import type { FighterState, Intent, SimEvent } from './types';
@@ -13,6 +14,10 @@ const isAirMove = (move: MoveId) => (AIR_MOVES as readonly string[]).includes(mo
 
 export interface FighterHost {
   emit(event: SimEvent): void;
+  /** What is left of each building. */
+  readonly city: number[];
+  /** A thrown body hit a building or the edge; `speed` is how hard. */
+  crash(who: Fighter, wall: Wall, speed: number): void;
 }
 
 export class Fighter {
@@ -48,6 +53,12 @@ export class Fighter {
   grabKind = 0;
   grabYaw = 0;
   readonly grabFrom = new Vector3();
+  /** Share of its damage the running finisher does, having been used before. */
+  grabScale = 1;
+  /** The last endings landed, one letter each. */
+  recent = '';
+  /** Already hit something since being launched. */
+  crashed = false;
   /** Still climbing from a jump whose height the button can cut short. */
   private jumpRising = false;
   private hop = false;
@@ -122,6 +133,9 @@ export class Fighter {
     this.tossed = this.spared = this.chaseReady = this.floored = false;
     this.juggle = 0;
     this.pursuit = this.hang = 0;
+    this.grabScale = 1;
+    this.recent = '';
+    this.crashed = false;
     this.setState('idle');
   }
 
@@ -164,16 +178,15 @@ export class Fighter {
     this.loops = 0;
   }
 
-  /** A press inside the window earns another chase; one outside it loses the chance. */
+  /** A dash while the chance is open earns another chase. A spiked body has to land first. */
   private tryLink() {
-    this.linkWait = false;
-    if (this.linkAge < 0) return;
-    if (linkOpen(this.linkAge, this.loops) && this.stance > LINK.cost) {
-      this.stance -= LINK.cost;
-      this.loops++;
-      this.chaseReady = true;
-    }
+    if (this.linkAge < 0 || this.stance <= linkCost(this.loops)) return;
+    this.stance -= linkCost(this.loops);
+    this.loops++;
+    this.chaseReady = true;
     this.linkAge = -1;
+    // Held until the blow has played out.
+    this.dashBuffer = CHASE.maxFrames;
   }
 
   /** In the wind-up of something, so a hit now counts as a counter. */
@@ -230,7 +243,7 @@ export class Fighter {
     this.pursuit--;
     this.escapeAge++;
     this.escapeGap++;
-    if (this.linkAge >= 0 && ++this.linkAge >= LINK.opensAt + linkWindow(this.loops)) this.linkAge = -1;
+    if (this.linkAge >= 0 && ++this.linkAge >= LINK.window) this.linkAge = -1;
     if (this.state !== 'ko') this.gainStance(STANCE.regen);
 
     switch (this.state) {
@@ -421,7 +434,8 @@ export class Fighter {
     this.faceFoe(foe, 0.6);
     if (this.frame < this.duration) return;
     foe.catchInAir();
-    if (this.loops > 0) foe.escapeAt = foe.frame + LINK.escapeAfter;
+    // Caught is caught: after the first chase too there is time for the blows to land.
+    foe.escapeAt = this.loops > 0 ? foe.frame + LINK.escapeAfter : Math.max(foe.escapeAt, foe.frame + CHASE.caughtFor);
     this.vel.copy(foe.vel);
     this.pursuit = CHASE.hang;
     this.faceFoe(foe, 1);
@@ -436,6 +450,11 @@ export class Fighter {
     const spot = foe.pos.clone().addScaledVector(side.normalize(), CHASE.distance);
     spot.y = Math.max(spot.y, 0);
     this.vel.copy(foe.vel).add(spot.sub(this.pos).multiplyScalar(CHASE.pull).clampLength(0, CHASE.pullSpeed));
+  }
+
+  /** Stays up for a moment, as after hitting a wall. */
+  holdAir(frames: number) {
+    this.hang = Math.max(this.hang, frames);
   }
 
   private catchInAir() {
@@ -737,7 +756,8 @@ export class Fighter {
     this.vel.x *= 0.982;
     this.vel.z *= 0.982;
     // Air recovery before the ground arrives: dash away, or stop dead and guard.
-    const free = this.frame > this.escapeAt && !this.grounded && !this.broken && !this.floored;
+    // Someone already flying in can only be answered with a counter-dash, which the world judges.
+    const free = foe.state !== 'chase' && this.frame > this.escapeAt && !this.grounded && !this.broken && !this.floored;
     if (free && this.dashBuffer > 0) {
       this.flying = true;
       this.tryDash(intent, foe);
@@ -767,6 +787,7 @@ export class Fighter {
     this.grounded = false;
     this.flying = false;
     this.bounced = false;
+    this.crashed = false;
     this.setState('launched', duration);
   }
 
@@ -776,21 +797,18 @@ export class Fighter {
       this.vel.y -= MOVE.gravity * (Math.abs(this.vel.y) < 3 ? MOVE.hangScale : 1) * DT;
     }
     this.pos.addScaledVector(this.vel, DT);
+    this.pos.y = Math.min(this.pos.y, ARENA.ceiling);
+    const wall = pushOut(this.host.city, this.pos, this.prevPos);
+    if (wall) this.meet(wall);
 
-    if (this.pos.y <= 0) {
-      this.pos.y = 0;
+    const floor = floorAt(this.host.city, this.pos.x, this.pos.z, this.prevPos.y);
+    if (this.pos.y <= floor) {
+      this.pos.y = floor;
       if (!this.grounded) this.touchDown();
-    } else if (this.pos.y > 0.02) {
+    } else if (this.pos.y > floor + 0.02) {
       this.grounded = false;
     }
     this.airFrames = this.grounded ? 0 : this.airFrames + 1;
-    this.pos.y = Math.min(this.pos.y, ARENA.ceiling);
-
-    const out = Math.hypot(this.pos.x, this.pos.z);
-    if (out > ARENA.radius) {
-      this.pos.x *= ARENA.radius / out;
-      this.pos.z *= ARENA.radius / out;
-    }
 
     this.lightBuffer--;
     this.heavyBuffer--;
@@ -800,6 +818,16 @@ export class Fighter {
     this.grabBuffer--;
   }
 
+  /** Stops against a wall, or bounces off it when thrown hard enough. */
+  private meet({ normal, building }: Wall) {
+    const speed = -this.vel.dot(normal);
+    if (speed <= 0) return;
+    if ((this.state === 'launched' || this.state === 'ko') && speed >= CRASH.speed && !this.crashed) {
+      this.crashed = true;
+      this.host.crash(this, { normal, building }, speed);
+    } else this.vel.addScaledVector(normal, speed);
+  }
+
   private touchDown() {
     const impact = -this.vel.y;
     const pos = this.pos.clone();
@@ -807,6 +835,8 @@ export class Fighter {
     if (this.state === 'launched' && impact > 5 && !this.bounced) {
       this.bounced = true;
       this.vel.set(this.vel.x * 0.6, impact * this.rebound, this.vel.z * 0.6);
+      // Coming down that hard on a roof wears the building too.
+      if (pos.y > 0.5 && impact >= CRASH.speed) this.host.crash(this, { normal: dir.clone(), building: -2 }, impact);
       this.host.emit({ type: 'slam', pos, dir, power: clamp(impact / 14, 0.4, 1), who: this.index, crater: impact > 30 });
       return;
     }

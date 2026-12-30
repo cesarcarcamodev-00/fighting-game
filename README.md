@@ -36,7 +36,7 @@ The two browsers talk to each other directly, through [Trystero](https://github.
 
 A button glows when it is the moment to press it: Heavy to toss, Dash to chase.
 
-The tutorial has five short lessons on a dummy. Each explains itself and waits for "Start", shows the whole sequence, and stops time until the right button is pressed. "Chase and gold circle" jumps to the combo part, and "Advanced moves" holds the rest. They are under "Learn" in the pause menu, and offered on a first visit.
+The tutorial has five short lessons on a dummy. Each explains itself and waits for "Start", shows the whole sequence, and stops time until the right button is pressed. "Chases and combos" jumps to the combo part, and "Advanced moves" holds the rest. They are under "Learn" in the pause menu, and offered on a first visit.
 
 ## Movement
 
@@ -98,6 +98,14 @@ Attack during a dash, boost or dive to curve in on the opponent from up to 14 m 
 
 The curve is in `src/helpers/approach.ts`, its numbers under `RUSH` in `src/config/tuning.ts`.
 
+### The city
+
+The fight starts in a plaza in the middle of a small town: two streets each way, a handful of buildings, a park with a shallow lake, and a barrier round the edge. Roofs can be stood on. A body thrown into a wall or the barrier hard enough takes a little extra damage and bounces back, so the thrower can follow up. Each hit also wears the building down: it darkens, leans, and finally collapses, and a throw with enough speed goes straight through. Buildings are rebuilt each round. The layout is `CITY`, `STREETS` and `LAKE` in `src/config/tuning.ts`; trees and lamps are decoration only.
+
+### Stale endings
+
+Finishers (by direction), the full light string, the spike, the air kick and the grab each do less when repeated within the last three endings: 70%, then 50%, of their damage and stance. The screen says STALE when it happens.
+
 ### Aimed toss and chase
 
 Hold a direction as the finisher lands: W or stick up sends them up, S or stick down into the ground for a knockdown, A and D or left and right sideways. With nothing held they fly straight ahead. Space also means up, and C (or a swipe down on Heavy) down. Then press Shift once to chase. On arrival, light is two quick kicks and heavy is a spike into the ground. An instant chase into light is certain; the spike is a heavy, so it can be slipped or escaped.
@@ -119,7 +127,8 @@ The yellow bar. Movement never costs it.
 | Land a heavy / toss / spike | +12 / +15 / +20 | the same, lost |
 | Slip a heavy | +20 | -15 |
 | Block a light | -3 | |
-| Vanish / escape a combo / link a chase | -15 / -30 / -10 | |
+| Vanish / escape a combo / counter a chase | -15 / -30 / -20 | |
+| Chasing again in one combo | -10, then -20, -30, -40 | |
 
 It refills slowly by itself. It breaks only when empty: about a second wide open, with no escape, then it returns to 40.
 
@@ -127,4 +136,6 @@ It refills slowly by itself. It breaks only when empty: about a second wide open
 
 One Shift just before the next blow of a combo lands vanishes out of it. Mashing does not work.
 
-After an air kick or a spike, Shift as the ring closes chases again. The window is 8 frames, then 6, 4 and 3, and damage falls each time. There is no fixed limit: a combo lasts until the attacker misses a window or runs out of stance, or the victim times an escape.
+After an air kick or a spike, Shift chases again: any time in the next three quarters of a second, no timing needed. Each further chase costs more stance and does less damage.
+
+The answer is the counter-dash. While the other fighter is flying in to catch you, one Shift slips you behind them and leaves them open. Mashing does not work, so a chaser can wait to draw out an early press.

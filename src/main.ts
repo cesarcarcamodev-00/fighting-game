@@ -1,9 +1,8 @@
 import { Vector3, WebGLRenderer } from 'three';
 import { Sfx } from './audio/sfx';
-import { BODY_BLOWS, DT, GAME_SPEED, HEAVIES, LINK, MATCH, MOVES } from './config/tuning';
+import { BODY_BLOWS, CITY, DT, GAME_SPEED, HEAVIES, LAKE, MATCH, MOVES } from './config/tuning';
 import { Input } from './core/input';
 import { TouchControls } from './core/touch';
-import { linkOpen } from './helpers/link';
 import { easeInOut } from './helpers/math';
 import { centerOf, forwardOf, hearFrom } from './helpers/spatial';
 import { buildStage } from './helpers/stage';
@@ -14,6 +13,8 @@ import { AdaptiveResolution } from './render/resolution';
 import { Ai, type AiMode } from './sim/ai';
 import type { SimEvent } from './sim/types';
 import { Match, type Cue } from './sim/match';
+import { floorAt } from './helpers/arena';
+import { buildCity } from './render/city';
 import { GRABS } from './helpers/grab';
 import { ADVANCED, BASICS, CHASE_LESSON, type Words } from './tutorial/lessons';
 import { Tutorial } from './tutorial/tutorial';
@@ -33,6 +34,7 @@ renderer.shadowMap.enabled = true;
 document.body.prepend(renderer.domElement);
 
 const { scene, sun } = buildStage();
+const city = buildCity(scene);
 const sunOffset = sun.position.clone();
 const chase = new ChaseCamera();
 const effects = new Effects(scene);
@@ -208,7 +210,7 @@ const present = (event: SimEvent) => {
       effects.shockwave(pos, dir, views[who].energy, 3);
       sfx.crack(from);
       slowmo = 0.45;
-      hud.callout(GRABS[world.fighters[who].grabKind], '#ffd23f');
+      hud.callout(GRABS[world.fighters[who].grabKind] + ((event.stale ?? 1) < 1 ? ` · STALE ${Math.round(event.stale! * 100)}%` : ''), '#ffd23f');
       break;
     case 'hit':
       if (event.thrown) {
@@ -238,6 +240,8 @@ const present = (event: SimEvent) => {
         hud.callout('GUARD PIERCED', '#9fc4ff');
       } else if (event.flanked) hud.callout('FLANKED', '#7fe9ff');
       else if (event.counter) hud.callout('COUNTER', '#ff4d6d');
+      // Said last, so it is the word that stays.
+      if ((event.stale ?? 1) < 1) hud.callout(`STALE ${Math.round(event.stale! * 100)}%`, '#c9ccd4');
       if (event.rush) {
         const { energy } = views[1 - who];
         effects.flash(pos, energy, 0.55);
@@ -297,12 +301,39 @@ const present = (event: SimEvent) => {
       }
       hud.callout('CLASH', '#bff6ff');
       break;
+    case 'crash':
+      touch.buzz(35);
+      effects.dust(pos, 18);
+      effects.shockwave(pos, dir, 0xffffff, 3 + power * 3);
+      chase.shake(0.3 + power * 0.4);
+      sfx.slam(power, from);
+      break;
+    case 'collapse': {
+      const { width, depth, height } = CITY[event.building!];
+      for (let y = 0; y < height; y += 3) {
+        for (const x of [-0.5, 0.5]) effects.dust(pos.clone().add(new Vector3(x * width, y, x * depth * (y % 2 ? 1 : -1))), 14);
+      }
+      chase.shake(0.8);
+      sfx.boom(from);
+      slowmo = 0.4;
+      hud.callout('DEMOLISHED', '#ffb347');
+      break;
+    }
     case 'slam':
+      // Into the lake: a ring of water, and no cracks.
+      if (pos.y < 0.5 && Math.hypot(pos.x - LAKE.x, pos.z - LAKE.z) < LAKE.radius) {
+        effects.shockwave(pos.clone().setY(0.1), new Vector3(0, 1, 0), 0x8fd4ff, 8);
+        effects.sparks(pos, new Vector3(0, 1, 0), 0xbfe9ff, 30, 14);
+        chase.shake(0.3);
+        sfx.slam(power, from);
+        break;
+      }
       effects.dust(pos, 16);
-      if (!event.crater) effects.shockwave(pos.clone().setY(0.1), new Vector3(0, 1, 0), 0xffffff, 4 * power);
+      if (!event.crater) effects.shockwave(pos.clone().setY(pos.y + 0.1), new Vector3(0, 1, 0), 0xffffff, 4 * power);
       else {
         // Cracks only: the ring here is the one that times the next chase.
-        effects.crater(pos);
+        // Cracks are painted on the street, so none for a roof.
+        if (pos.y < 0.5) effects.crater(pos);
         chase.shake(0.5);
         chase.zoom(1);
         slowmo = 0.35;
@@ -315,7 +346,7 @@ const present = (event: SimEvent) => {
       effects.shockwave(pos, dir, views[who].energy, 2);
       sfx.vanish(from);
       slowmo = 0.4;
-      hud.callout(event.escape ? 'ESCAPE' : 'VANISH', '#c9a7ff');
+      hud.callout(event.counter ? 'COUNTER' : event.escape ? 'ESCAPE' : 'VANISH', '#c9a7ff');
       break;
     case 'land':
       effects.dust(pos, Math.round(4 + power * 14));
@@ -513,22 +544,15 @@ renderer.setAnimationLoop((now: number) => {
     const offset = session?.offsets[i];
     if (offset) f.prevPos.add(offset);
     if (offset) f.pos.add(offset);
-    views[i].update(f, frozen ? 1 : alpha, frozen ? 0.0001 : dt * scale, world.hitstop > 0 && struck, effects);
+    views[i].update(f, floorAt(world.city, f.pos.x, f.pos.z, f.pos.y + 0.1), frozen ? 1 : alpha, frozen ? 0.0001 : dt * scale, world.hitstop > 0 && struck, effects);
     if (offset) f.prevPos.sub(offset);
     if (offset) f.pos.sub(offset);
     if (views[i].stepped) sfx.step(Math.min(1, f.vel.length() / 16), hearFrom(chase.camera, f.pos));
   });
   world.fighters.forEach((f, i) => views[i].follow(f, views[1 - i], dt * scale));
-  // Closes on the opponent while a chase can be linked, and turns gold when it is time.
-  const me = world.fighters[seat];
-  if (me.linkAge >= 0) {
-    const open = linkOpen(me.linkAge, me.loops);
-    const left = Math.max(0, LINK.opensAt - me.linkAge - (frozen ? 0 : alpha));
-    const center = centerOf(views[1 - seat].position);
-    effects.timing(center, chase.camera.position.clone().sub(center), open ? 0xffc21a : 0xffffff, 0.75 + left * 0.09);
-  }
   effects.update(dt * (frozen ? 0.3 : scale));
   film(dt);
+  city.update(world.city, chase.camera.position, views.map((view) => view.position.clone().setY(view.position.y + 1)), dt * scale);
   // The shadow covers the area around the player only, which keeps it sharp and cheap.
   sun.target.position.copy(views[seat].position).setY(0);
   sun.position.copy(sun.target.position).add(sunOffset);

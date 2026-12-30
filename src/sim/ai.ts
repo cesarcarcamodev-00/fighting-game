@@ -1,4 +1,5 @@
-import { CHASE, COMBO, HEAVIES, LINK, MOVE, MOVES } from '../config/tuning';
+import { CHASE, CITY, COMBO, HEAVIES, MOVE, MOVES } from '../config/tuning';
+import { blocks } from '../helpers/arena';
 import { emptyIntent } from '../helpers/intent';
 import { flatDistance } from '../helpers/spatial';
 import type { Fighter } from './fighter';
@@ -72,9 +73,14 @@ export class Ai {
     if (foe.state === 'getup' && foe.frame <= 2 && me.state === 'idle' && gap < 3) {
       intent.heavyPressed = Math.random() < 0.2 * skill;
     }
-    // Linking another chase takes a press inside the window, so hold still until then.
+    // One dash as they fly in, when it is quick enough to see it.
+    if (foe.state === 'chase' && me.state === 'launched') {
+      intent.dashPressed = foe.frame === 6 && Math.random() < 0.35 * skill;
+      return intent;
+    }
+    // Not always at once, so the other side cannot time the counter by heart.
     if (me.linkWait || me.linkAge >= 0) {
-      intent.dashPressed = me.linkAge >= LINK.opensAt && Math.random() < 0.12 * skill;
+      intent.dashPressed = me.linkAge >= 0 && Math.random() < 0.12 * skill;
       return intent;
     }
     if (me.chaseReady) intent.dashPressed = Math.random() < 0.12 * skill;
@@ -128,6 +134,15 @@ export class Ai {
       }
     } else if (this.plan === 'guard') {
       intent.guardHeld = true;
+    }
+
+    // A building in the way: go over it.
+    const eye = me.pos.clone().setY(me.pos.y + 0.5);
+    const target = foe.pos.clone().setY(foe.pos.y + 0.5);
+    if (this.plan !== 'guard' && CITY.some((b, i) => me.host.city[i] > 0 && blocks(b, eye, target))) {
+      intent.rise = true;
+      intent.descend = false;
+      intent.jumpPressed = me.grounded || !me.flying;
     }
 
     return intent;

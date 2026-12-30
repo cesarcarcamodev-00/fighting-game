@@ -88,9 +88,12 @@ export class ChaseCamera {
     let distance = 5.4 + rush * 1.3 + this.swoop * 1.4;
     const focus = new Vector3(me.x, me.y + 1.45, me.z);
     let elevation = this.pitch;
+    // 1 toe to toe, 0 at range. Up close your own back would cover the opponent.
+    let close = 0;
 
     if (locked) {
       const gap = flatDistance(me, foe);
+      close = clamp(1 - (gap - 2) / 5, 0, 1);
       // Holding the old yaw when stacked vertically avoids the camera whipping round.
       if (gap > 1.5) this.yaw = lerpAngle(this.yaw, yawOf(foe.x - me.x, foe.z - me.z), 1 - Math.exp(-(7 - 4.5 * this.swoop) * dt));
       elevation += clamp(-Math.atan2(foe.y - me.y, Math.max(gap, 3)) * 0.7, -0.8, 0.8);
@@ -102,8 +105,9 @@ export class ChaseCamera {
     const wanted = focus
       .clone()
       .addScaledVector(forward, -distance * Math.cos(elevation))
-      .addScaledVector(right, this.upright ? 0.8 : 1.25);
-    wanted.y += distance * Math.sin(elevation) + 0.35;
+      .addScaledVector(right, this.upright ? 0.8 + close * 0.9 : 1.25 + close * 1.5);
+    // Further round the shoulder and higher, to see what they are doing and answer it.
+    wanted.y += distance * Math.sin(elevation) + 0.35 + close * 0.8;
     wanted.y = Math.max(0.5, wanted.y);
     // Eases back behind the player after a staged view.
     this.settle = Math.min(1, this.settle + dt * 1.6);

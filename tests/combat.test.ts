@@ -252,6 +252,8 @@ describe('movement', () => {
   it('boosts along a climbing course in the air', () => {
     const me = world.fighters[0];
     world.reset();
+    // Open sky: the town would be in the way of the climb.
+    world.city.fill(0);
     run(70, (i) => ({ jumpPressed: i === 0 || i === 10, rise: i < 12, dashPressed: i === 14, dashHeld: true, moveX: 1, moveY: 0.5, lockOn: false }));
     expect(me.state).toBe('boost');
     expect(me.vel.length()).toBeGreaterThan(25);
@@ -294,7 +296,7 @@ describe('aimed toss and chase', () => {
       (i) => (since >= 0 ? foe(i, since) : {}),
     );
   };
-  const chaseThen = (press: Partial<Intent>): Extra => (_, t) => ({ dashPressed: t === 1, ...(t > 20 && t < 32 ? press : {}) });
+  const chaseThen = (press: Partial<Intent>): Extra => (_, t) => ({ dashPressed: t === 1, ...(t > 20 && t < 36 ? press : {}) });
 
   it('throws where the attacker aims', () => {
     const land = (aim: Partial<Intent>) => {
@@ -365,6 +367,8 @@ describe('aimed toss and chase', () => {
 
   it('stays bounded without links and never tosses twice in one combo', () => {
     const [me, foe] = world.fighters;
+    // Open ground, so that only the combo rules bound what happens.
+    world.city.fill(0);
     let tosses = 0;
     let chases = 0;
     let worst = 0;
@@ -550,7 +554,7 @@ describe('escapes and links', () => {
       () => {
         best = Math.max(best, me.loops);
         const pressing: Partial<Intent> = end === 'light' ? { lightPressed: true } : { heavyPressed: true };
-        if (me.linkAge >= 0) return { dashPressed: me.linkAge === LINK.opensAt + late };
+        if (me.linkAge >= 0) return { dashPressed: me.linkAge === late };
         if (me.linkWait) return {};
         if (me.chaseReady) return { dashPressed: true };
         if (me.pursuit > 0 || me.state === 'chase' || me.move === 'airKnee') return pressing;
@@ -562,38 +566,39 @@ describe('escapes and links', () => {
     return best;
   };
 
-  it('keeps a perfect loop going for as long as stance is won back', () => {
-    world.fighters[1].hp = 1e6;
-    expect(loop(2400, 'heavy', 0)).toBeGreaterThan(8);
-  });
-
-  it('runs a loop of only lights out of stance', () => {
-    world.fighters[1].hp = 1e6;
-    const best = loop(2400, 'light', 0);
-    expect(best).toBeGreaterThanOrEqual(4);
-    expect(best).toBeLessThan(14);
-  });
-
-  it('tightens the window with every link', () => {
-    const reached = [2, 3, 5, 7, 8].map((late) => {
+  it('takes the dash at any time while the chance is open', () => {
+    for (const late of [0, 10, 25]) {
       begin();
       world.fighters[1].hp = 1e6;
-      return loop(2400, 'heavy', late) > 6 ? 99 : loopsAfter(late);
-    });
-    expect(reached).toEqual([99, 3, 2, 1, 0]);
-  });
-  /** Links a fixed error allows before the window is too small for it. */
-  const loopsAfter = (late: number) => {
+      expect(loop(900, 'heavy', late)).toBeGreaterThan(0);
+    }
     begin();
-    world.fighters[1].hp = 1e6;
-    return loop(900, 'heavy', late);
-  };
+    expect(loop(900, 'heavy', LINK.window)).toBe(0);
+  });
 
-  it('lets the victim out of a spike loop with a dash', () => {
+  it('charges more for every chase, so a loop ends', () => {
+    expect(LINK.costs).toEqual([...LINK.costs].sort((a, b) => a - b));
+    world.fighters[1].hp = 1e6;
+    const best = loop(2400, 'heavy', 0);
+    expect(best).toBeGreaterThanOrEqual(2);
+    expect(best).toBeLessThan(10);
+  });
+
+  it('lets the victim counter a chase with one dash in flight', () => {
+    const [me, foe] = world.fighters;
+    foe.hp = 1e6;
+    loop(900, 'heavy', 0, () => ({ dashPressed: me.state === 'chase' && me.frame === 6 }));
+    expect(log.some((e) => e.counter)).toBe(true);
+    expect(me.loops).toBe(0);
+  });
+
+  it.each([1, 3, 8])('does not counter a chase by mashing every %i frames', (gap) => {
     const foe = world.fighters[1];
     foe.hp = 1e6;
-    const best = loop(900, 'heavy', 0, () => ({ dashPressed: world.fighters[0].loops > 0 && foe.state === 'launched' }));
-    expect(best).toBe(1);
+    let i = 0;
+    // Mashing starts before the chase does, as a panicked hand would.
+    loop(900, 'heavy', 0, () => ({ dashPressed: foe.state === 'launched' && i++ % gap === 0 && foe.frame < 8 }));
+    expect(log.some((e) => e.counter)).toBe(false);
   });
 
   it('lets the victim out of a light loop with a timed escape', () => {

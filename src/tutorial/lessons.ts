@@ -1,5 +1,4 @@
 import { LINK, MOVE, MOVES } from '../config/tuning';
-import { linkOpen } from '../helpers/link';
 import type { Fighter } from '../sim/fighter';
 import type { Intent, SimEvent } from '../sim/types';
 
@@ -59,15 +58,13 @@ export interface Lesson {
 
 const contactDone = (f: Fighter) => f.state === 'attack' && f.connected && f.frame > MOVES[f.move].startup + MOVES[f.move].active;
 
-/** Follows the player through a toss, a chase and the gold circle. `finish` ends each chase. */
+/** Follows the player through a toss, a chase and the chase after it. `finish` ends each chase. */
 const comboStep = ({ me, foe, words: w }: Scene, finish: 'kicks' | 'spike' = 'kicks'): Step | null => {
   const ring = finish === 'kicks' ? 6 : 5;
   if (me.linkWait) return { at: ring, say: 'Wait for them to hit the ground…', keys: [] };
-  if (me.linkAge >= 0) {
-    return linkOpen(me.linkAge, me.loops)
-      ? { at: ring, say: `GOLD! Press ${w.dash}`, keys: ['ShiftLeft'], now: true }
-      : { at: ring, say: 'Wait for the circle to turn gold…', keys: [] };
-  }
+  if (me.linkAge >= 0) return { at: ring, say: `Press ${w.dash} to chase again`, keys: ['ShiftLeft'], now: true };
+  // Already paid for another: it starts as soon as the blow has played out.
+  if (me.chaseReady && me.loops > 0) return null;
   if (me.chaseReady) return { at: 3, say: `Press ${w.dash} to fly after them`, keys: ['ShiftLeft'], now: foe.state === 'launched' && foe.frame >= 8 };
   if (me.pursuit > 0 && me.state === 'idle') {
     return finish === 'kicks'
@@ -82,8 +79,8 @@ const comboStep = ({ me, foe, words: w }: Scene, finish: 'kicks' | 'spike' = 'ki
 };
 
 const mine = (e: SimEvent, type: SimEvent['type']) => e.type === type && e.who === 0;
-const inRing = ({ me }: Scene) => me.linkAge >= 0;
-const beforeGold = ({ me }: Scene) => me.linkWait || (me.linkAge >= 0 && me.linkAge < LINK.opensAt);
+/** The chance to chase again is open: slowed right down, to be noticed. */
+const again = ({ me }: Scene) => me.linkAge >= 0;
 /** The dummy is winding up a blow. */
 const winding = ({ foe }: Scene) => foe.exposed;
 /** The blow is `frames` or fewer from landing. */
@@ -132,17 +129,16 @@ export const BASICS: Lesson[] = [
     paces: [0],
   },
   {
-    title: 'The gold circle',
-    intro: (w) => `After those two hits a white circle closes in on them. When it turns GOLD, press ${w.dash} to chase again. That is how a combo keeps going.`,
-    row: (w) => [w.light, w.light, w.heavy, w.dash, w.light, w.light, `Gold: ${w.dash}`],
+    title: 'Chase again',
+    intro: (w) => `After those two hits, press ${w.dash} to chase again. That is how a combo keeps going. When someone flies at you, ${w.dash} once to counter.`,
+    row: (w) => [w.light, w.light, w.heavy, w.dash, w.light, w.light, w.dash],
     step: (s) => comboStep(s),
     passed: (e) => mine(e, 'chase') && !!e.loops,
     gap: 2.4,
     staged: true,
     dummy: still,
-    paces: [0, 0.3],
-    timing: inRing,
-    tooSoon: beforeGold,
+    paces: [0],
+    timing: again,
   },
   {
     title: 'Stop their heavy',
@@ -188,16 +184,15 @@ export const ADVANCED: Lesson[] = [
   },
   {
     title: 'Spike',
-    intro: (w) => `After a chase, ${w.heavy} smashes them into the ground instead. The circle starts when they hit it.`,
-    row: (w) => [w.light, w.light, w.heavy, w.dash, w.heavy, `Gold: ${w.dash}`],
+    intro: (w) => `After a chase, ${w.heavy} smashes them into the ground instead. Chase again once they hit it.`,
+    row: (w) => [w.light, w.light, w.heavy, w.dash, w.heavy, w.dash],
     step: (s) => comboStep(s, 'spike'),
     passed: (e) => mine(e, 'chase') && !!e.loops,
     gap: 2.4,
     staged: true,
     dummy: still,
     paces: [0],
-    timing: inRing,
-    tooSoon: beforeGold,
+    timing: again,
   },
   {
     title: 'Vanish',
@@ -234,5 +229,5 @@ export const ADVANCED: Lesson[] = [
   },
 ];
 
-/** Where the part about tosses, chases and the gold circle begins. */
+/** Where the part about tosses and chases begins. */
 export const CHASE_LESSON = 1;

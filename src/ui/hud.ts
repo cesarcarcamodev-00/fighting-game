@@ -1,5 +1,4 @@
 import { COMBO, RESOURCES, STANCE } from '../config/tuning';
-import { linkOpen } from '../helpers/link';
 import type { Match } from '../sim/match';
 
 /** Health and stance bars plus short combat call-outs. */
@@ -63,12 +62,13 @@ export class Hud {
     const foe = world.fighters[1 - seat];
     const hits = me.combo;
     let next = '';
-    if (me.linkWait || me.linkAge >= 0) next = 'SHIFT ON THE RING';
-    else if (me.chaseReady) next = 'SHIFT!';
+    // Being chased: the one moment to answer.
+    const chased = foe.state === 'chase' && me.state === 'launched' && me.stance > STANCE.counter;
+    if (chased) next = 'SHIFT TO COUNTER!';
+    else if (me.linkAge >= 0 || me.chaseReady) next = 'SHIFT!';
     else if (me.pursuit > 0) next = 'LIGHT / HEAVY!';
     else if (hits >= COMBO.finisherAt && !foe.tossed) next = 'HEAVY!';
-    if (me.linkAge >= 0) this.prompt = linkOpen(me.linkAge, me.loops) ? ['ShiftLeft'] : [];
-    else if (me.chaseReady) this.prompt = ['ShiftLeft'];
+    if (chased || me.linkAge >= 0 || me.chaseReady) this.prompt = ['ShiftLeft'];
     else if (me.pursuit > 0) this.prompt = ['KeyJ', 'KeyK'];
     else this.prompt = next === 'HEAVY!' ? ['KeyK'] : [];
     if (this.quiet) next = '';

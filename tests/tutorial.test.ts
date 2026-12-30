@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyIntent } from '../src/helpers/intent';
-import { linkOpen } from '../src/helpers/link';
 import { Match } from '../src/sim/match';
 import type { Intent } from '../src/sim/types';
 import { ADVANCED, BASICS, CHASE_LESSON, type Control } from '../src/tutorial/lessons';
@@ -60,7 +59,7 @@ beforeEach(() => {
 
 const COURSES = [BASICS, ADVANCED];
 const ALL = COURSES.flatMap((course) => course.map((lesson, index) => ({ title: lesson.title, course, index })));
-const GOLD = BASICS.findIndex((l) => l.title === 'The gold circle');
+const AGAIN = BASICS.findIndex((l) => l.title === 'Chase again');
 
 describe('tutorial', () => {
   it.each(ALL)('is passed cleanly by doing what it says: $title', ({ course, index }) => {
@@ -109,7 +108,7 @@ describe('tutorial', () => {
   });
 
   it('ticks the steps off in order', () => {
-    tutorial.begin(BASICS, GOLD);
+    tutorial.begin(BASICS, AGAIN);
     const player = obey(2);
     const seen: number[] = [];
     while (tutorial.reps === 0) {
@@ -119,11 +118,12 @@ describe('tutorial', () => {
     expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
   });
 
-  it('waits as long as it takes on gold, then links', () => {
-    tutorial.begin(BASICS, GOLD);
+  it('waits as long as it takes, then chases again', () => {
+    tutorial.begin(BASICS, AGAIN);
     const [me] = match.world.fighters;
-    const player = obey(0);
-    expect(playUntil(() => me.linkAge >= 0 && linkOpen(me.linkAge, 0), player)).toBe(true);
+    expect(playUntil(() => me.linkAge >= 0, obey(0))).toBe(true);
+    // The blow still hangs for a moment, then time stops.
+    for (let i = 0; i < 30; i++) turn({});
     const before = match.frame;
     for (let i = 0; i < 600; i++) turn({});
     expect(match.frame).toBe(before);
@@ -132,44 +132,7 @@ describe('tutorial', () => {
     expect(match.frame).toBe(before);
     turn({ dashPressed: true });
     expect(me.loops).toBe(1);
-    expect(playUntil(() => tutorial.reps === 1, () => ({}), 60)).toBe(true);
-  });
-
-  it('forgives an early press while it is still guiding, and says so', () => {
-    tutorial.begin(BASICS, GOLD);
-    const [me] = match.world.fighters;
-    playUntil(() => me.linkAge === 3, obey(0));
-    turn({ dashPressed: true });
-    expect(me.linkAge).toBe(4);
-    expect(tutorial.note).toMatch(/^Too early/);
-  });
-
-  it('goes back to waiting after repeated misses', () => {
-    tutorial.begin(BASICS, GOLD);
-    playUntil(() => tutorial.reps === 1, obey(0));
-    stopped = 0;
-    const [me] = match.world.fighters;
-    const player = obey(0);
-    // Never presses on the ring.
-    let held = 0;
-    let missed = false;
-    for (let i = 0; i < 6000 && !held; i++) {
-      const ring = me.linkAge >= 0;
-      if (!turn(ring ? {} : player()) && ring) held++;
-      if (ring && !held) missed = true;
-    }
-    expect(tutorial.reps).toBe(1);
-    expect(missed).toBe(true);
-    expect(held).toBeGreaterThan(0);
-  });
-
-  it('lets a slow player take their time over the combo on every try', () => {
-    tutorial.begin(BASICS, GOLD);
-    playUntil(() => tutorial.reps === 1, obey(0));
-    const [me] = match.world.fighters;
-    // Two seconds for each step, up to the ring.
-    expect(playUntil(() => me.linkAge >= 0, obey(120), 6000)).toBe(true);
-    expect(tutorial.note).toBe('');
+    expect(playUntil(() => tutorial.reps === 1 || tutorial.index > AGAIN, () => ({}), 60)).toBe(true);
   });
 
   it.each([

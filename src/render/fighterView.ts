@@ -73,7 +73,7 @@ export class FighterView {
     this.sashes = [-0.06, 0.06].map((x, i) => new Sash(scene, pivot(joints.hips, x, 0.04, -0.14), energy, i * 2));
   }
 
-  update(f: Fighter, alpha: number, dt: number, shaking: boolean, effects: Effects) {
+  update(f: Fighter, floor: number, alpha: number, dt: number, shaking: boolean, effects: Effects) {
     this.time += dt;
     this.position.lerpVectors(f.prevPos, f.pos, alpha);
     // In a grab the two turn together exactly, or the hands would trail the ankles they hold.
@@ -102,7 +102,7 @@ export class FighterView {
     if (flashing) material.emissive.setHex(0x999999);
     else material.emissive.setRGB(this.phase * 1.4, 0, this.phase * 0.06);
 
-    this.updateAura(f);
+    this.updateAura(f, floor);
     if (f.state === 'attack' && f.telegraph && f.frame < TELL_FRAMES) {
       // At the eyes: the fist is hidden behind the body during the wind-up.
       const eyes = this.rig.body.joints.neck.localToWorld(new Vector3(0.05, 0.2, 0.17));
@@ -130,15 +130,15 @@ export class FighterView {
     return (joint === 'handL' || joint === 'handR' ? body[joint] : body.joints[joint]).getWorldPosition(new Vector3());
   };
 
-  private updateAura(f: Fighter) {
+  private updateAura(f: Fighter, floor: number) {
     const rushing = (f.state === 'boost' && !f.grounded) || f.state === 'dive';
     const strength = rushing ? 0.2 : 0;
     this.aura.material.opacity = strength * (0.8 + Math.sin(this.time * 34) * 0.2);
     this.aura.visible = strength > 0;
     const flicker = Math.sin(this.time * 27) * 0.05;
     this.aura.scale.set(0.58 - flicker, 1.3 + flicker * 2, 0.58 - flicker);
-    this.marker.position.set(this.position.x, 0.04, this.position.z);
-    this.marker.material.opacity = Math.min(0.7, this.position.y * 0.25);
+    this.marker.position.set(this.position.x, floor + 0.04, this.position.z);
+    this.marker.material.opacity = Math.min(0.7, (this.position.y - floor) * 0.25);
     this.marker.scale.setScalar(1 + this.position.y * 0.03);
   }
 

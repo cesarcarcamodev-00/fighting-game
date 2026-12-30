@@ -52,16 +52,18 @@ export const saveMatch = ({ world, wins, round: number, phase, frame, winner }: 
   winner,
   world.hitstop,
   ...world.fighters.map(saveFighter),
+  [...world.city],
 ];
 
 export const loadMatch = (match: Match, data: Plain) => {
-  const [wins, number, phase, frame, winner, hitstop, a, b] = data as [[number, number], number, Phase, number, number, number, Plain[], Plain[]];
+  const [wins, number, phase, frame, winner, hitstop, a, b, city] = data as [[number, number], number, Phase, number, number, number, Plain[], Plain[], number[]];
   match.wins = [...wins];
   match.round = number;
   match.phase = phase;
   match.frame = frame;
   match.winner = winner;
   match.world.hitstop = hitstop;
+  match.world.city.splice(0, city.length, ...city);
   loadFighter(match.world.fighters[0], a);
   loadFighter(match.world.fighters[1], b);
 };

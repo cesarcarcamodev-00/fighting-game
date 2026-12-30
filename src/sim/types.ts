@@ -63,6 +63,8 @@ export type EventType =
   | 'dash'
   | 'rush'
   | 'grab'
+  | 'crash'
+  | 'collapse'
   | 'ko';
 
 export interface SimEvent {
@@ -90,4 +92,10 @@ export interface SimEvent {
   thrown?: boolean;
   /** How many chases have been linked so far. */
   loops?: number;
+  /** A vanish that answered a chase. */
+  counter?: boolean;
+  /** Which building came down. */
+  building?: number;
+  /** Share of its effect an ending had, having been used before. */
+  stale?: number;
 }

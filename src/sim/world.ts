@@ -1,8 +1,9 @@
 import { Vector3 } from 'three';
-import { AIR_MOVES, CHASE, COMBO, COUNTER, ESCAPE, GRAB_STEAL, HEAVIES, JUGGLE, KNOCKDOWN, LIGHTS, LINK, MOVES, RUSH, SIDESTEP, STANCE, TOSS } from '../config/tuning';
+import { AIR_MOVES, CHASE, CITY, COMBO, COUNTER, CRASH, ESCAPE, GRAB_STEAL, HEAVIES, JUGGLE, KNOCKDOWN, LIGHTS, LINK, MOVES, RUSH, SIDESTEP, STALE, STANCE, TOSS } from '../config/tuning';
 import { centerOf, flatDistance, forwardOf, isFacing } from '../helpers/spatial';
+import { floorAt, type Wall } from '../helpers/arena';
 import { GRABS, SCRIPTS } from '../helpers/grab';
-import { linkDamage } from '../helpers/link';
+import { linkCost, linkDamage } from '../helpers/link';
 import { aimOf, tossVelocity } from '../helpers/toss';
 import { Fighter, type FighterHost } from './fighter';
 import type { Intent, SimEvent } from './types';
@@ -12,6 +13,7 @@ export class World implements FighterHost {
   readonly fighters: [Fighter, Fighter];
   events: SimEvent[] = [];
   hitstop = 0;
+  readonly city = CITY.map(() => CRASH.buildingHp);
 
   constructor() {
     this.fighters = [new Fighter(0, this), new Fighter(1, this)];
@@ -21,12 +23,45 @@ export class World implements FighterHost {
   reset() {
     this.events = [];
     this.hitstop = 0;
+    this.city.fill(CRASH.buildingHp);
     this.fighters[0].reset(0, -5, 0);
     this.fighters[1].reset(0, 5, Math.PI);
   }
 
   emit(event: SimEvent) {
     this.events.push(event);
+  }
+
+  /** Share of its effect an ending has now, and notes that it was used. */
+  private use(att: Fighter, ender: string) {
+    const repeats = [...att.recent].filter((used) => used === ender).length;
+    att.recent = (att.recent + ender).slice(-STALE.memory);
+    return STALE.scale[Math.min(repeats, STALE.scale.length - 1)];
+  }
+
+  crash(who: Fighter, { building, normal }: Wall, speed: number) {
+    // -2 is a roof landed on: the fighter's own fall already bounced them.
+    const roof = building === -2;
+    const hit = roof
+      ? CITY.findIndex((b, i) => this.city[i] > 0 && Math.abs(who.pos.y - b.height) < 0.1 && Math.abs(who.pos.x - b.x) <= b.width / 2 + 0.3 && Math.abs(who.pos.z - b.z) <= b.depth / 2 + 0.3)
+      : building;
+    let down = false;
+    if (hit >= 0) {
+      this.city[hit] = Math.max(0, this.city[hit] - speed * CRASH.wear);
+      down = this.city[hit] === 0;
+      if (down) this.emit({ type: 'collapse', pos: new Vector3(CITY[hit].x, 0, CITY[hit].z), dir: normal.clone(), power: 1, who: who.index, building: hit });
+    }
+    if (roof) return;
+    if (who.state !== 'ko') who.hp = Math.max(1, who.hp - CRASH.damage);
+    this.emit({ type: 'crash', pos: centerOf(who.pos), dir: normal.clone(), power: Math.min(1, speed / 30), who: who.index });
+    if (down) {
+      who.vel.multiplyScalar(CRASH.through);
+      return;
+    }
+    who.vel.addScaledVector(normal, speed * (1 + CRASH.rebound));
+    who.vel.y = Math.max(who.vel.y, 3);
+    who.holdAir(CRASH.hang);
+    this.hitstop = Math.max(this.hitstop, 6);
   }
 
   step(intents: [Intent, Intent]) {
@@ -42,6 +77,8 @@ export class World implements FighterHost {
       return;
     }
 
+    this.counterChase(a, b);
+    this.counterChase(b, a);
     a.update(intents[0], b);
     b.update(intents[1], a);
     if (a.state === 'grab') this.grabBlow(a, b);
@@ -51,6 +88,16 @@ export class World implements FighterHost {
     this.endCombo(b, a);
     this.separate(a, b);
     this.resolveMelee(a, b);
+  }
+
+  /** One dash, pressed while the chaser is in flight, slips behind them. Mashing does not count. */
+  private counterChase(def: Fighter, att: Fighter) {
+    if (att.state !== 'chase' || def.state !== 'launched') return;
+    if (!def.escapeReady || def.escapeAge !== 0 || def.broken || def.stance <= STANCE.counter) return;
+    def.dashBuffer = 0;
+    att.chaseReady = false;
+    att.dropLinks();
+    this.vanish(def, att, STANCE.counter, true);
   }
 
   private endCombo(att: Fighter, def: Fighter) {
@@ -190,50 +237,54 @@ export class World implements FighterHost {
     }
 
     att.connected = true;
+    const stringHit = att.move === LIGHTS[LIGHTS.length - 1] && att.combo + 1 >= LIGHTS.length && !def.tossed;
+    const aim = finisher ? aimOf(dir, att.wish, att.lift) : null;
+    // What this blow ends the combo with, if it ends it.
+    const ender = aim ? aim[0] : stringHit ? 'l' : att.move === 'spike' ? 'k' : att.move === 'airKick' ? 'a' : null;
+    const stale = ender ? this.use(att, ender) : 1;
     const counter = def.exposed;
     const rush = att.approach !== null;
     const flanked = rush && !facing && (def.state === 'guard' || def.state === 'blockstun');
     const chased = (AIR_MOVES as readonly string[]).includes(att.move);
-    const scale = (counter ? COUNTER.counterHitScale : 1) * (chased ? linkDamage(att.loops) : 1);
+    const scale = stale * (counter ? COUNTER.counterHitScale : 1) * (chased ? linkDamage(att.loops) : 1);
     this.hitstop = Math.round(spec.hitstop * (counter ? 1.4 : 1));
     const power = Math.min(1, (spec.damage * scale) / 9);
     const spent = !finisher && !chased && (att.combo >= COMBO.spentAt || def.tossed);
     att.combo++;
-    this.emit({ type: 'hit', pos, dir, power, who: def.index, counter, finisher, pierced: guarding, rush, flanked });
+    this.emit({ type: 'hit', pos, dir, power, who: def.index, counter, finisher, pierced: guarding, rush, flanked, stale });
 
     const stun = spent ? COMBO.spentStun : Math.round(spec.stun * (counter ? 1.25 : 1));
     this.damage(def, spec.damage * scale, dir.clone().multiplyScalar(spec.push), stun);
     if (def.hp > 0) {
-      const steal = STANCE.steal[att.move === 'finisher' && !finisher ? 'heavy' : att.move] ?? 0;
+      const steal = (STANCE.steal[att.move === 'finisher' && !finisher ? 'heavy' : att.move] ?? 0) * stale;
       att.gainStance(steal);
       const broke = steal > 0 && def.drainStance(steal);
       if (broke) this.breakStance(def, dir);
       // The last light of an unbroken string. A stance break is worth more, so it wins.
-      const stringEnd = att.move === LIGHTS[LIGHTS.length - 1] && att.combo >= LIGHTS.length && !def.tossed && !broke;
-      if (finisher) {
-        const aim = aimOf(dir, att.wish, att.lift);
+      const stringEnd = stringHit && !broke;
+      if (aim) {
         def.launch(tossVelocity(aim, dir, att.wish), stun, TOSS[aim].rebound);
         def.tossed = true;
         if (aim === 'down') {
           def.floored = true;
-          def.hp = Math.max(1, def.hp - KNOCKDOWN.slamDamage);
+          def.hp = Math.max(1, def.hp - KNOCKDOWN.slamDamage * stale);
         } else att.chaseReady = true;
         att.juggle = aim === 'up' ? JUGGLE : 0;
       } else if (stringEnd) {
-        att.gainStance(KNOCKDOWN.stringSteal);
-        if (def.drainStance(KNOCKDOWN.stringSteal)) this.breakStance(def, dir);
+        att.gainStance(KNOCKDOWN.stringSteal * stale);
+        if (def.drainStance(KNOCKDOWN.stringSteal * stale)) this.breakStance(def, dir);
         def.launch(dir.clone().multiplyScalar(KNOCKDOWN.stringPush).setY(KNOCKDOWN.stringLift), stun, 0);
         def.tossed = def.floored = true;
       } else if (att.move === 'spike') {
         def.launch(def.vel.clone().setY(-CHASE.spikeSpeed), stun, CHASE.spikeRebound);
         def.spared = true;
         def.escapeAt = Infinity;
-        att.linkWait = att.stance > LINK.cost;
+        att.linkWait = att.stance > linkCost(att.loops);
       } else if (att.move === 'airKick') {
         def.launch(def.vel.clone().setY(5), stun, TOSS.plain.rebound);
         def.spared = true;
         def.escapeAt = Infinity;
-        if (att.stance > LINK.cost) att.linkAge = 0;
+        if (att.stance > linkCost(att.loops)) att.linkAge = 0;
       } else if (att.move === 'airKnee') def.vel.y = 3;
       else if (broke) def.setState('stagger', STANCE.breakFrames);
     }
@@ -266,12 +317,13 @@ export class World implements FighterHost {
     // Varies like chance, but both players of an online match get the same one.
     const kind = (att.serial * 7 + def.serial * 3 + Math.round(def.hp)) % GRABS.length;
     this.hitstop = MOVES.grab.hitstop;
-    att.gainStance(GRAB_STEAL);
+    att.grabScale = this.use(att, 'g');
+    att.gainStance(GRAB_STEAL * att.grabScale);
     att.combo = att.pursuit = 0;
     att.dropLinks();
-    def.drainStance(GRAB_STEAL);
+    def.drainStance(GRAB_STEAL * att.grabScale);
     att.seize(def, kind);
-    this.emit({ type: 'grab', pos: centerOf(def.pos), dir: forwardOf(att.yaw), power: 0.6, who: att.index });
+    this.emit({ type: 'grab', pos: centerOf(def.pos), dir: forwardOf(att.yaw), power: 0.6, who: att.index, stale: att.grabScale });
   }
 
   /** The blows of a finisher, on the frames its script names. */
@@ -279,7 +331,7 @@ export class World implements FighterHost {
     const { beats, release } = SCRIPTS[att.grabKind];
     const beat = beats.findIndex(([frame]) => frame === att.frame);
     if (beat < 0 || def.state !== 'grabbed') return;
-    const [, damage] = beats[beat];
+    const damage = beats[beat][1] * att.grabScale;
     const last = beat === beats.length - 1;
     const dir = forwardOf(att.grabYaw);
     const pos = centerOf(def.pos);
@@ -295,7 +347,7 @@ export class World implements FighterHost {
       def.launch(velocity, 60, 0);
       def.tossed = def.floored = true;
     }
-    if (def.pos.y < 0.3) this.emit({ type: 'slam', pos: def.pos.clone(), dir: new Vector3(0, 1, 0), power: 1, who: def.index, crater: true });
+    if (def.pos.y - floorAt(this.city, def.pos.x, def.pos.z, def.pos.y + 0.1) < 0.3) this.emit({ type: 'slam', pos: def.pos.clone(), dir: new Vector3(0, 1, 0), power: 1, who: def.index, crater: true });
   }
 
   /** Timed guard: the attacker is left hanging while the defender slips round to their flank. */
@@ -314,7 +366,7 @@ export class World implements FighterHost {
   }
 
   /** Reappear behind the attacker, who is left mid-swing. */
-  private vanish(def: Fighter, att: Fighter, cost: number) {
+  private vanish(def: Fighter, att: Fighter, cost: number, counter = false) {
     const from = centerOf(def.pos);
     def.stance -= cost;
     def.escapeReady = false;
@@ -328,6 +380,6 @@ export class World implements FighterHost {
     att.vel.set(0, 0, 0);
     att.setState('stagger', cost === STANCE.escape ? STANCE.escapeOpening : STANCE.vanishOpening);
     this.hitstop = 8;
-    this.emit({ type: 'vanish', pos: from, dir: forwardOf(att.yaw), power: 0.7, who: def.index, escape: cost === STANCE.escape });
+    this.emit({ type: 'vanish', pos: from, dir: forwardOf(att.yaw), power: 0.7, who: def.index, escape: cost === STANCE.escape, counter });
   }
 }

@@ -12,6 +12,8 @@ const play = (a: Press, b: Press = () => ({}), hp = RESOURCES.maxHp, height = 0)
   me.pos.set(0, height, -0.8);
   foe.pos.set(0, height, 0.8);
   foe.hp = hp;
+  // Open ground: what a throw runs into is covered in city.test.ts.
+  world.city.fill(0);
   const log: SimEvent[] = [];
   for (let i = 0; i < 300; i++) {
     world.step([{ ...emptyIntent(), ...a(i) }, { ...emptyIntent(), ...b(i) }]);

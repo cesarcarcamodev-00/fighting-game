@@ -66,7 +66,7 @@ export class Coach {
     this.card.classList.toggle('now', !briefing && !!step.now);
     if (finished) {
       set(this.title, 'All done');
-      set(this.intro, `You know how to fight. Remember: hit twice after every chase, then ${w.dash} on gold.`);
+      set(this.intro, `You know how to fight. Remember: hit twice after every chase, then ${w.dash} to chase again.`);
     } else {
       const count = goal > 1 && !briefing ? `  ·  try ${Math.min(goal, reps + 1)} of ${goal}` : '';
       set(this.title, `${index + 1} of ${course.length}  ·  ${lesson.title}${count}`);

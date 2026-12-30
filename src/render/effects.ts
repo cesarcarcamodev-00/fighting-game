@@ -189,11 +189,6 @@ export class Effects {
     }
   }
 
-  /** Ring drawn for one frame, for a timing cue that closes in. */
-  timing(pos: Vector3, facing: Vector3, color: number, size: number) {
-    this.hoops.add(pos, color, 0.02, new Vector3(size, size, size), { aim: facing.clone() });
-  }
-
   /** Wind line left hanging in the air beside something moving fast. */
   streak(near: Vector3, vel: Vector3) {
     const dir = vel.clone().normalize();

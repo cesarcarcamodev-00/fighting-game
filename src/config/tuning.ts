@@ -5,7 +5,58 @@ export const DT = 1 / FPS;
 /** How fast the whole game plays. The rules still count in frames; each one just takes longer to arrive. */
 export const GAME_SPEED = 0.89;
 
-export const ARENA = { radius: 70, ceiling: 45 };
+export const ARENA = { radius: 40, ceiling: 45 };
+
+export interface Building {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+}
+
+const block = (x: number, z: number, width: number, depth: number, height: number): Building => ({ x, z, width, depth, height });
+
+/** Two streets each way cross round the central plaza: their centres sit this far from the middle. */
+export const STREETS = { at: 11, width: 5 };
+/** Shallow water in the park, for looks. */
+export const LAKE = { x: -22.5, z: -22.5, radius: 6.5 };
+
+/** One on a corner crossing. */
+const corner = (x: number, z: number, height: number) => block(x * 18.5, z * 18.5, 7, 7, height);
+/** One fronting the plaza and a long one behind, on the east (1) or west (-1) side. */
+const flank = (x: number, [a, b]: number[]) => [block(x * 18.5, -x * 4, 7, 6, a), block(x * 28, 0, 8, 12, b)];
+/** The same to the north (1) or south (-1). */
+const end = (z: number, [a, b]: number[]) => [block(z * 4, z * 18.5, 6, 7, a), block(0, z * 28, 12, 8, b)];
+
+/** The town round the plaza, with a park where the fourth corner would be. Roofs can be stood on until a building comes down. */
+export const CITY: Building[] = [
+  corner(1, 1, 9),
+  corner(-1, 1, 11),
+  corner(1, -1, 13),
+  ...flank(1, [6, 15]),
+  ...flank(-1, [8, 12]),
+  ...end(1, [7, 13]),
+  ...end(-1, [5, 16]),
+];
+
+/** A thrown body hitting a building, a roof or the edge of the arena. */
+export const CRASH = {
+  /** Slower than this it only stops. */
+  speed: 12,
+  damage: 5,
+  /** Share of the speed bounced back, and frames hung there so the thrower can follow up. */
+  rebound: 0.45,
+  hang: 10,
+  buildingHp: 100,
+  /** Building damage per metre a second of impact. */
+  wear: 4,
+  /** Share of the speed kept when the building gives way and the body goes on through. */
+  through: 0.7,
+};
+
+/** An ending used again soon does less. `scale` goes by how many of the last `memory` endings were the same one. */
+export const STALE = { memory: 3, scale: [1, 0.7, 0.5] };
 
 export const MOVE = {
   runSpeed: 10.5,
@@ -111,6 +162,8 @@ export const STANCE = {
   slipDrain: 15,
   vanish: 15,
   escape: 30,
+  /** Dashing as they fly in to catch you: you reappear behind them. */
+  counter: 20,
   /** Frames the attacker is thrown off by each: a vanish earns a punish, an escape only a reset. */
   vanishOpening: 22,
   escapeOpening: 13,
@@ -126,12 +179,12 @@ export const ESCAPE = {
   lockout: 24,
 };
 
-/** Chasing again after an air kick or a spike, on a window that shrinks every time. */
+/** Chasing again after an air kick or a spike: a dash, any time before the victim recovers. */
 export const LINK = {
-  /** Frames after the kick lands, or after the spiked body hits the ground. */
-  opensAt: 12,
-  windows: [8, 6, 4, 3],
-  cost: 10,
+  /** Frames after the kick lands, or after the spiked body hits the ground, in which the dash counts. */
+  window: 45,
+  /** Stance paid for each further chase of one combo; the last price repeats. */
+  costs: [10, 20, 30, 40],
   damage: 0.75,
   minDamage: 0.3,
   /** Frames after being caught again before the victim can dash or guard out. */
@@ -229,7 +282,10 @@ export const MATCH = {
 /** Streaking after a tossed opponent. */
 export const CHASE = {
   speed: 50,
-  minFrames: 11,
+  /** The flight is the warning for a counter-dash, so it is never shorter than this. */
+  minFrames: 15,
+  /** Frames after the first catch before the victim can dash or guard away: room for two quick hits. */
+  caughtFor: 16,
   maxFrames: 22,
   /** Gap left between the two on arrival. */
   distance: 1.4,
