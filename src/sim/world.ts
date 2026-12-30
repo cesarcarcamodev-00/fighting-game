@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { AIR_MOVES, CHASE, CITY, COMBO, COUNTER, CRASH, ESCAPE, GRAB_STEAL, HEAVIES, JUGGLE, KNOCKDOWN, LIGHTS, MOVES, RUSH, SIDESTEP, STALE, STANCE, TOSS } from '../config/tuning';
+import { AIR_MOVES, BLOCKED, LAUNCH, SWEEP, CHASE, CITY, COMBO, COUNTER, CRASH, ESCAPE, GRAB_STEAL, HEAVIES, JUGGLE, KNOCKDOWN, LIGHTS, MOVES, RUSH, SIDESTEP, STALE, STANCE, TOSS } from '../config/tuning';
 import { centerOf, flatDistance, forwardOf, isFacing } from '../helpers/spatial';
 import { floorAt, type Wall } from '../helpers/arena';
 import { GRABS, SCRIPTS } from '../helpers/grab';
@@ -228,7 +228,12 @@ export class World implements FighterHost {
       def.hp = Math.max(1, def.hp - spec.damage * 0.15);
       def.setState('blockstun', Math.round(spec.stun * 0.55));
       this.hitstop = Math.round(spec.hitstop * 0.6);
-      this.emit({ type: 'block', pos, dir, power: 0.3, who: def.index });
+      const open = (LIGHTS as readonly string[]).indexOf(att.move) >= BLOCKED.from;
+      if (open) {
+        att.vel.set(0, 0, 0);
+        att.setState('stagger', BLOCKED.stagger);
+      }
+      this.emit({ type: 'block', pos, dir, power: 0.3, who: def.index, open });
       if (def.drainStance(STANCE.block)) {
         def.setState('stagger', STANCE.breakFrames);
         this.breakStance(def, dir);
@@ -240,7 +245,7 @@ export class World implements FighterHost {
     const stringHit = att.move === LIGHTS[LIGHTS.length - 1] && att.combo + 1 >= LIGHTS.length && !def.tossed;
     const aim = finisher ? aimOf(dir, att.wish, att.lift) : null;
     // What this blow ends the combo with, if it ends it.
-    const ender = aim ? aim[0] : stringHit ? 'l' : att.move === 'spike' ? 'k' : att.move === 'airKick' ? 'a' : null;
+    const ender = aim ? aim[0] : att.move === 'launcher' ? 'r' : att.move === 'sweep' ? 'w' : stringHit ? 'l' : att.move === 'spike' ? 'k' : att.move === 'airKick' ? 'a' : null;
     const stale = ender ? this.use(att, ender) : 1;
     const counter = def.exposed;
     const rush = att.approach !== null;
@@ -270,6 +275,16 @@ export class World implements FighterHost {
           def.hp = Math.max(1, def.hp - KNOCKDOWN.slamDamage * stale);
         } else att.chaseReady = true;
         att.juggle = aim === 'up' ? JUGGLE : 0;
+      } else if (att.move === 'launcher') {
+        def.launch(dir.clone().multiplyScalar(LAUNCH.forward).setY(LAUNCH.lift), stun, TOSS.up.rebound);
+        def.tossed = true;
+        att.chaseReady = true;
+        att.juggle = 0;
+      } else if (att.move === 'sweep' && !broke) {
+        att.gainStance(SWEEP.steal * stale);
+        if (def.drainStance(SWEEP.steal * stale)) this.breakStance(def, dir);
+        def.launch(dir.clone().multiplyScalar(SWEEP.push).setY(SWEEP.lift), stun, 0);
+        def.tossed = def.floored = true;
       } else if (stringEnd) {
         att.gainStance(KNOCKDOWN.stringSteal * stale);
         if (def.drainStance(KNOCKDOWN.stringSteal * stale)) this.breakStance(def, dir);

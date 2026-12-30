@@ -13,6 +13,7 @@ import {
   PlaneGeometry,
   Scene,
   type BufferGeometry,
+  type Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ARENA, LAKE, STREETS } from '../config/tuning';
@@ -90,11 +91,18 @@ export const buildStage = () => {
 
   // Trees and lamps are thin enough to run through.
   const trunks: BufferGeometry[] = [];
-  const leaves: BufferGeometry[] = [];
+  // Each crown is its own mesh, so one the camera backs into can be put away.
+  const leafPaint = new MeshLambertMaterial({ color: 0x4f8a43 });
+  const crowns: Mesh[] = [];
   const tree = (x: number, z: number, scale: number) => {
     const size = scale * 1.6;
     trunks.push(new CylinderGeometry(0.14, 0.2, 1.4 * size, 6).translate(x, 0.7 * size, z));
-    leaves.push(new IcosahedronGeometry(size, 0).translate(x, 1.4 * size + 0.6 * size, z));
+    const crown = new Mesh(new IcosahedronGeometry(size, 0), leafPaint);
+    crown.position.set(x, 1.4 * size + 0.6 * size, z);
+    crown.castShadow = crown.receiveShadow = true;
+    crown.userData.reach = size + 1.6;
+    crowns.push(crown);
+    scene.add(crown);
   };
   for (let i = 0; i < 16; i++) {
     const angle = (i / 16) * Math.PI * 2;
@@ -114,7 +122,6 @@ export const buildStage = () => {
     }
   }
   paint(0x6b4d33, trunks);
-  paint(0x4f8a43, leaves);
   paint(0x33363d, posts);
   paint(0xffe9a8, bulbs);
 
@@ -138,5 +145,10 @@ export const buildStage = () => {
   paint(0x707c8c, [disc(0, 0, edge + 70).translate(0, -0.05, 0)]);
   [0x8b97a8, 0xa39a8c, 0x7f8fa0].forEach((color, i) => paint(color, skyline[i]));
 
-  return { scene, sun };
+  /** Hides any tree crown that `eye` is inside or right against. */
+  const clearView = (eye: Vector3) => {
+    for (const crown of crowns) crown.visible = crown.position.distanceTo(eye) > (crown.userData.reach as number);
+  };
+
+  return { scene, sun, clearView };
 };

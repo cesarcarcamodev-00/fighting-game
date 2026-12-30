@@ -609,3 +609,74 @@ describe('escapes and links', () => {
     expect(me.loops).toBe(0);
   });
 });
+
+describe('choices in a string', () => {
+  /** One light, then Heavy with the stick held along `moveZ` (the target is toward +z). */
+  const earlyEnder = (moveZ: number) => {
+    const me = world.fighters[0];
+    run(60, (i) => (i === 0 ? { lightPressed: true } : me.combo === 1 && me.move === 'jab' ? { heavyPressed: true, moveZ } : {}));
+  };
+
+  it('launches with Heavy aimed up after one light, and earns the chase', () => {
+    const [me, target] = world.fighters;
+    earlyEnder(1);
+    expect(me.move).toBe('launcher');
+    expect(target.pos.y).toBeGreaterThan(2);
+    expect(me.chaseReady).toBe(true);
+  });
+
+  it('sweeps with Heavy aimed down after one light, leaving no follow-up', () => {
+    const [me, target] = world.fighters;
+    earlyEnder(-1);
+    expect(me.move).toBe('sweep');
+    expect(target.floored).toBe(true);
+    expect(me.chaseReady).toBe(false);
+  });
+
+  /** Lights into a finisher whose Heavy stays down; `answer` is what the target does on each frame of it. */
+  const delayed = (held: boolean, answer: (frame: number) => Partial<Intent>) => {
+    const [me] = world.fighters;
+    let since = -1;
+    run(
+      140,
+      () => {
+        if (me.move === 'finisher') return { heavyHeld: held };
+        return me.combo >= 2 ? { heavyPressed: true, heavyHeld: held } : { lightPressed: true };
+      },
+      () => (me.move === 'finisher' && me.state === 'attack' ? answer(++since) : {}),
+    );
+  };
+
+  it('lands a held heavy later, still inside the string', () => {
+    delayed(true, () => ({}));
+    expect(log.filter((e) => e.type === 'hit')).toHaveLength(3);
+    expect(log.filter((e) => e.type === 'hit').at(-1)?.finisher).toBe(true);
+  });
+
+  it('catches a dash timed for the quick heavy', () => {
+    delayed(false, (i) => (i === 17 ? { dashPressed: true } : {}));
+    expect(saw('vanish')).toBe(true);
+    world = new World();
+    world.fighters[0].pos.set(0, 0, -0.8);
+    world.fighters[1].pos.set(0, 0, 0.8);
+    log = [];
+    delayed(true, (i) => (i === 17 ? { dashPressed: true } : {}));
+    expect(saw('vanish')).toBe(false);
+    expect(log.some((e) => e.finisher)).toBe(true);
+  });
+
+  it('can still be slipped when the guard press waits for it', () => {
+    delayed(true, (i) => (i === 45 ? { guardPressed: true } : {}));
+    expect(saw('parry')).toBe(true);
+  });
+
+  it.each([
+    [2, 'blockstun', false],
+    [3, 'stagger', true],
+  ])('after %i blocked lights the attacker is in %s', (lights, _, open) => {
+    let pressed = 0;
+    run(20 * lights, (i) => (i % 8 === 0 && pressed++ < lights ? { lightPressed: true } : {}), () => ({ guardHeld: true }));
+    expect(log.filter((e) => e.type === 'block')).toHaveLength(lights);
+    expect(log.some((e) => e.open)).toBe(open);
+  });
+});

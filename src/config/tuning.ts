@@ -197,9 +197,9 @@ export const LIGHTS = ['jab', 'cross', 'roundhouse', 'gutKick', 'heelKick'] as c
 /** Follow-ups available only after chasing down a tossed opponent. */
 export const AIR_MOVES = ['airKnee', 'airKick', 'spike'] as const;
 /** Blows that land with full weight, and those that sink into the body. */
-export const HEAVIES: readonly string[] = ['heavy', 'finisher', 'spike'];
+export const HEAVIES: readonly string[] = ['heavy', 'finisher', 'spike', 'launcher', 'sweep'];
 export const BODY_BLOWS: readonly string[] = ['roundhouse', 'gutKick', 'airKnee', 'airKick', 'dashStrike'];
-export type MoveId = (typeof LIGHTS)[number] | (typeof AIR_MOVES)[number] | 'dashStrike' | 'heavy' | 'finisher' | 'grab';
+export type MoveId = (typeof LIGHTS)[number] | (typeof AIR_MOVES)[number] | 'dashStrike' | 'heavy' | 'finisher' | 'grab' | 'launcher' | 'sweep';
 
 export interface MoveSpec {
   startup: number;
@@ -229,6 +229,9 @@ export const MOVES: Record<MoveId, MoveSpec> = {
   dashStrike: { startup: 15, active: 3, recovery: 20, damage: 5, range: 2.2, lunge: 14, push: 4, hitstop: 9, stun: 27 },
   heavy: { startup: HEAVY_STARTUP, active: 4, recovery: 24, damage: 9, range: 2.2, lunge: 13, push: 6, hitstop: 11, stun: 28 },
   finisher: { startup: HEAVY_STARTUP, active: 4, recovery: 26, damage: 14, range: 2.4, lunge: 16, push: 26, hitstop: 16, stun: 60 },
+  // The two early enders, out of a single light: quicker than a heavy, and they do less than the toss.
+  launcher: { startup: 14, active: 4, recovery: 20, damage: 6, range: 2.3, lunge: 12, push: 2, hitstop: 10, stun: 55 },
+  sweep: { startup: 14, active: 4, recovery: 18, damage: 5, range: 2.4, lunge: 12, push: 4, hitstop: 10, stun: 55 },
   // Quick enough to be certain after an instant chase; the spike is not, so it can be escaped.
   airKnee: { startup: 6, active: 3, recovery: 14, damage: 3, range: 2.3, lunge: 10, push: 2, hitstop: 6, stun: 24 },
   airKick: { startup: 9, active: 3, recovery: 18, damage: 4, range: 2.4, lunge: 11, push: 15, hitstop: 9, stun: 60 },
@@ -237,6 +240,16 @@ export const MOVES: Record<MoveId, MoveSpec> = {
 
 /** Stance a grab takes from its victim. */
 export const GRAB_STEAL = 12;
+
+/** Holding Heavy keeps the blow cocked at `holdAt` for up to `max` frames, so an early escape or slip misses it. */
+export const DELAY = { holdAt: 8, max: 30 };
+
+/** A guard that holds up to the third light of a string leaves the attacker open. `from` counts lights from 0. */
+export const BLOCKED = { from: 2, stagger: 32 };
+
+export const LAUNCH = { forward: 3, lift: 18 };
+
+export const SWEEP = { steal: 10, push: 4, lift: 5 };
 
 export const COMBO = {
   /** Most extra stun a prompt heavy adds so that it still connects. A late one lets them recover first. */

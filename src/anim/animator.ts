@@ -22,6 +22,8 @@ const attackClips: Record<MoveId, Key[]> = {
   airKnee: strikeClip(MOVES.airKnee, P.airKneeWind, P.airKneeHit, M.hover),
   airKick: strikeClip(MOVES.airKick, P.airKickWind, P.airKickHit, M.hover),
   spike: strikeClip(MOVES.spike, P.spikeWind, P.spikeHit, M.hover),
+  launcher: strikeClip(MOVES.launcher, P.heavyWind, P.airKickHit, P.stance),
+  sweep: strikeClip(MOVES.sweep, P.roundhouseWind, P.heelKickHit, P.stance),
 };
 
 /** The grabber's side of each finisher, in the order of `GRABS`. */
@@ -121,7 +123,7 @@ const ARMS: Joint[] = ['shoulderL', 'elbowL', 'shoulderR', 'elbowR'];
 const AIR_LEGS = new Set(['attack', 'guard', 'blockstun', 'stagger', 'hit']);
 
 /** Strikes whose legs are part of the blow, so they keep them in the air. */
-const KICKS = new Set<MoveId>([...AIR_MOVES, 'dashStrike', 'roundhouse', 'gutKick', 'heelKick', 'finisher']);
+const KICKS = new Set<MoveId>([...AIR_MOVES, 'dashStrike', 'roundhouse', 'gutKick', 'heelKick', 'finisher', 'launcher', 'sweep']);
 /** States that bring the hands up. */
 const FIGHTING = new Set(['attack', 'guard', 'blockstun', 'stagger', 'hit', 'launched', 'sidestep', 'vanish', 'chase', 'grab', 'grabbed']);
 /** Seconds the hands stay up after the last of them. */

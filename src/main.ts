@@ -33,7 +33,7 @@ const resolution = new AdaptiveResolution(renderer);
 renderer.shadowMap.enabled = true;
 document.body.prepend(renderer.domElement);
 
-const { scene, sun } = buildStage();
+const { scene, sun, clearView } = buildStage();
 const city = buildCity(scene);
 const sunOffset = sun.position.clone();
 const chase = new ChaseCamera();
@@ -238,7 +238,9 @@ const present = (event: SimEvent) => {
         effects.sparks(pos, dir.clone().negate(), 0x9fc4ff, 14, 14);
         sfx.crack(from);
         hud.callout('GUARD PIERCED', '#9fc4ff');
-      } else if (event.flanked) hud.callout('FLANKED', '#7fe9ff');
+      } else if (world.fighters[1 - who].move === 'launcher') hud.callout('LAUNCH', '#ffd23f');
+      else if (world.fighters[1 - who].move === 'sweep') hud.callout('SWEEP', '#ffd23f');
+      else if (event.flanked) hud.callout('FLANKED', '#7fe9ff');
       else if (event.counter) hud.callout('COUNTER', '#ff4d6d');
       // Said last, so it is the word that stays.
       if ((event.stale ?? 1) < 1) hud.callout(`STALE ${Math.round(event.stale! * 100)}%`, '#c9ccd4');
@@ -258,6 +260,7 @@ const present = (event: SimEvent) => {
       views[who].animator.impulse(dir, world.fighters[who].yaw, 0.2 + power * 0.3);
       chase.shake(0.15);
       sfx.block(from);
+      if (event.open) hud.callout('OPEN!', '#7fe9ff');
       break;
     case 'parry':
       touch.buzz(35);
@@ -561,6 +564,7 @@ renderer.setAnimationLoop((now: number) => {
   coach.update(tutorial, !touch.active);
   touch.prompt(!tutorial.active ? hud.prompt : tutorial.briefing ? [] : tutorial.step.keys);
   touch.offerRematch(match.phase === 'won');
+  clearView(chase.camera.position);
   renderer.render(scene, chase.camera);
 });
 

@@ -1,7 +1,7 @@
 import { AdditiveBlending, Mesh, MeshBasicMaterial, RingGeometry, SphereGeometry, Vector3, type Scene } from 'three';
 import { Animator } from '../anim/animator';
 import { Rig } from '../anim/rig';
-import { MOVES, SIDESTEP, type MoveId } from '../config/tuning';
+import { MOVES, SIDESTEP, type MoveId, HEAVIES } from '../config/tuning';
 import type { Palette } from '../helpers/mannequin';
 import { lerpAngle } from '../helpers/math';
 import { pivot } from '../helpers/mesh';
@@ -28,6 +28,8 @@ const STRIKING: Record<MoveId, ('handL' | 'handR' | 'footL' | 'footR')[]> = {
   airKnee: ['footR'],
   airKick: ['footR'],
   spike: ['handL', 'handR'],
+  launcher: ['footR'],
+  sweep: ['footR'],
 };
 
 /** The on-screen body of one fighter. */
@@ -185,7 +187,7 @@ export class FighterView {
     if (f.state !== 'attack') return;
     const spec = MOVES[f.move];
     if (f.frame < spec.startup - 4 || f.frame > spec.startup + spec.active + 1) return;
-    const size = ['heavy', 'finisher', 'spike'].includes(f.move) ? 0.24 : 0.14;
+    const size = HEAVIES.includes(f.move) ? 0.24 : 0.14;
     for (const limb of STRIKING[f.move]) {
       effects.trail(this.rig.body[limb].getWorldPosition(new Vector3()), this.energy, size);
     }

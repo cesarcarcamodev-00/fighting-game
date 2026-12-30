@@ -1,4 +1,4 @@
-import { CHASE, CITY, COMBO, HEAVIES, MOVE, MOVES } from '../config/tuning';
+import { CHASE, CITY, COMBO, DELAY, HEAVIES, MOVE, MOVES } from '../config/tuning';
 import { blocks } from '../helpers/arena';
 import { emptyIntent } from '../helpers/intent';
 import { flatDistance } from '../helpers/spatial';
@@ -14,6 +14,8 @@ export class Ai {
   private plan: 'approach' | 'circle' | 'attack' | 'guard' = 'approach';
   private side = 1;
   private seen = -1;
+  /** Frames left holding a heavy back. */
+  private hold = 0;
   /** Dashing with an attack in mind: which one, and the line held to shape its curve. */
   private rush: { heavy: boolean; x: number; z: number; rise: boolean } | null = null;
 
@@ -29,6 +31,15 @@ export class Ai {
     this.react(intent, me, foe, gap, skill);
 
     if (--this.timer <= 0) this.choose(gap, skill);
+    if (this.hold > 0) {
+      this.hold--;
+      intent.heavyHeld = true;
+    }
+    // A blocked third hit, or anything else that leaves them reeling, is there to be punished.
+    if (foe.state === 'stagger' && gap < 4 && Math.random() < 0.1 * skill) {
+      this.plan = 'attack';
+      this.timer = 40;
+    }
 
     // Match the opponent's altitude.
     if (height > 1.5) {
@@ -129,8 +140,19 @@ export class Ai {
       }
       else if (me.state === 'attack' && me.connected && Math.random() < 0.05 + 0.25 * skill) {
         // Mixes short strings with long ones, so the toss is not always on the third hit.
-        if (me.combo >= COMBO.finisherAt && Math.random() < 0.4) intent.heavyPressed = true;
-        else intent.lightPressed = true;
+        if (me.combo >= COMBO.finisherAt && Math.random() < 0.4) {
+          intent.heavyPressed = true;
+          // Sometimes held back, to catch a press made too soon.
+          if (Math.random() < 0.5 * skill) {
+            this.hold = DELAY.holdAt + 8 + Math.floor(Math.random() * 20);
+            intent.heavyHeld = true;
+          }
+        } else if (me.combo === 1 && Math.random() < 0.45) {
+          // An early launcher or sweep: aimed at them, or away.
+          const way = Math.random() < 0.5 ? 1 : -1;
+          move(dx * way, dz * way);
+          intent.heavyPressed = true;
+        } else intent.lightPressed = true;
       }
     } else if (this.plan === 'guard') {
       intent.guardHeld = true;

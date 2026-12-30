@@ -110,6 +110,7 @@ export class Input {
     intent.dashHeld = this.any(this.held, 'ShiftLeft', 'ShiftRight');
     intent.lightPressed = this.any(this.pressed, 'Mouse0', 'KeyJ');
     intent.heavyPressed = this.any(this.pressed, 'Mouse2', 'KeyK');
+    intent.heavyHeld = this.any(this.held, 'Mouse2', 'KeyK');
     intent.guardPressed = this.any(this.pressed, 'KeyF', 'KeyI');
     intent.guardHeld = this.any(this.held, 'KeyF', 'KeyI');
     intent.grabPressed = this.pressed.has('KeyG');

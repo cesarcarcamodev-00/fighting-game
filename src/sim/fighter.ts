@@ -1,11 +1,12 @@
 import { Vector3 } from 'three';
-import { AIR_MOVES, ARENA, CHASE, COMBO, COUNTER, CRASH, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, type MoveId } from '../config/tuning';
+import { AIR_MOVES, ARENA, CHASE, COMBO, COUNTER, CRASH, DELAY, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, type MoveId } from '../config/tuning';
 import { approachAt, planApproach, type Approach } from '../helpers/approach';
 import { floorAt, pushOut, type Wall } from '../helpers/arena';
 import { SCRIPTS, type Spot } from '../helpers/grab';
 import { linkCost } from '../helpers/link';
 import { clamp, damp, easeSine, lerp, lerpAngle, wrapAngle, yawOf } from '../helpers/math';
 import { centerOf, flatDistance, forwardOf, turnToward, wishOf } from '../helpers/spatial';
+import { aimOf } from '../helpers/toss';
 import type { FighterState, Intent, SimEvent } from './types';
 
 /** How long an early press is remembered, so inputs never feel dropped. */
@@ -65,6 +66,8 @@ export class Fighter {
   private dashGap = 999;
   /** A fresh dash, not one from a mashed string, can turn into a vanish. */
   vanishReady = false;
+  /** Frames the running heavy has been held back. */
+  private held = 0;
   /** Approach speed carried into an attack. */
   private carry = 0;
   /** The curve this attack follows in, if it came out of a dash. */
@@ -568,7 +571,7 @@ export class Fighter {
       return true;
     }
     if (this.heavyBuffer > 0) {
-      this.startAttack(this.combo >= COMBO.finisherAt && !foe.tossed ? 'finisher' : 'heavy', foe);
+      this.startAttack(this.heavyFor(foe), foe);
       return true;
     }
     if (this.lightBuffer > 0) {
@@ -578,6 +581,16 @@ export class Fighter {
       return true;
     }
     return false;
+  }
+
+  /** After two hits a heavy tosses. After one, aiming up or down turns it into an early ender. */
+  private heavyFor(foe: Fighter): MoveId {
+    if (foe.tossed) return 'heavy';
+    if (this.combo >= COMBO.finisherAt) return 'finisher';
+    if (this.combo !== 1 || foe.state !== 'hit' || !this.grounded || this.canRush(foe)) return 'heavy';
+    const toFoe = foe.pos.clone().sub(this.pos).setY(0).normalize();
+    const aim = aimOf(toFoe, this.wish, this.lift);
+    return aim === 'up' ? 'launcher' : aim === 'down' ? 'sweep' : 'heavy';
   }
 
   private canRush(foe: Fighter) {
@@ -598,6 +611,7 @@ export class Fighter {
     const approach = move !== 'grab' && this.canRush(foe) ? this.planRush(foe, spec.startup) : null;
     this.move = move;
     this.lightBuffer = this.heavyBuffer = 0;
+    this.held = 0;
     this.hasHit = false;
     this.connected = false;
     this.setState('attack', spec.startup + spec.active + spec.recovery);
@@ -638,6 +652,16 @@ export class Fighter {
     const rise = foe.pos.y - this.pos.y;
     const homing = gap < 9 && Math.abs(rise) < 4;
     const chasing = isAirMove(this.move) && foe.tossed;
+
+    const delayable = (this.move === 'heavy' || this.move === 'finisher') && !this.approach && this.grounded;
+    if (delayable && intent.heavyHeld && this.frame === DELAY.holdAt && this.held < DELAY.max) {
+      this.held++;
+      this.frame--;
+      this.brake(10);
+      // Someone caught in the string stays caught until it lands, unless they get themselves out.
+      if (foe.state === 'hit') foe.duration++;
+      return;
+    }
 
     if (this.approach && this.frame <= spec.startup) {
       this.followApproach(this.approach, foe);

@@ -20,6 +20,8 @@ export interface Intent {
   dashHeld: boolean;
   lightPressed: boolean;
   heavyPressed: boolean;
+  /** Still held: delays a heavy. */
+  heavyHeld: boolean;
   guardPressed: boolean;
   guardHeld: boolean;
   grabPressed: boolean;
@@ -90,6 +92,8 @@ export interface SimEvent {
   escape?: boolean;
   /** The blow that ends a grab. */
   thrown?: boolean;
+  /** A block that left the attacker open. */
+  open?: boolean;
   /** How many chases have been linked so far. */
   loops?: number;
   /** A vanish that answered a chase. */
