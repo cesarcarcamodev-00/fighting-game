@@ -17,4 +17,5 @@ export const emptyIntent = (): Intent => ({
   heavyPressed: false,
   guardPressed: false,
   guardHeld: false,
+  grabPressed: false,
 });

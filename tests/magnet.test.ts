@@ -38,10 +38,10 @@ const STICKS: [string, Held][] = [
 ];
 const AIMS: [string, Held][] = [
   ['plain', {}],
-  ['far', { moveZ: 1 }],
-  ['up', { rise: true }],
-  ['side', { moveX: 1 }],
-  ['down', { descend: true }],
+  ['up', { moveZ: 1 }],
+  ['up by jump', { rise: true }],
+  ['left', { moveX: 1 }],
+  ['right', { moveX: -1 }],
 ];
 
 describe('chase follow-ups stick to their target', () => {
@@ -49,7 +49,9 @@ describe('chase follow-ups stick to their target', () => {
     const missed: string[] = [];
     for (const [name, aim] of AIMS) {
       for (const wait of WAITS) {
-        if (follow(wait, held, 'light', aim).join() !== 'airKnee,airKick') missed.push(`${name} light ${wait}`);
+        // An upward toss is juggled: two more knees before the kick.
+        const string = name.startsWith('up') ? 'airKnee,airKnee,airKnee,airKick' : 'airKnee,airKick';
+        if (follow(wait, held, 'light', aim).join() !== string) missed.push(`${name} light ${wait}`);
         if (follow(wait, held, 'heavy', aim)[0] !== 'spike') missed.push(`${name} heavy ${wait}`);
       }
     }

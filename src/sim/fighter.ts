@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { AIR_MOVES, ARENA, CHASE, COMBO, COUNTER, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, type MoveId } from '../config/tuning';
 import { approachAt, planApproach, type Approach } from '../helpers/approach';
+import { SCRIPTS, type Spot } from '../helpers/grab';
 import { linkOpen, linkWindow } from '../helpers/link';
 import { clamp, damp, easeSine, lerp, lerpAngle, wrapAngle, yawOf } from '../helpers/math';
 import { centerOf, flatDistance, forwardOf, turnToward, wishOf } from '../helpers/spatial';
@@ -42,6 +43,11 @@ export class Fighter {
   private dashBuffer = 0;
   private jumpBuffer = 0;
   private diveBuffer = 0;
+  private grabBuffer = 0;
+  /** Which finisher a grab turned into, and where and which way it began. */
+  grabKind = 0;
+  grabYaw = 0;
+  readonly grabFrom = new Vector3();
   /** Still climbing from a jump whose height the button can cut short. */
   private jumpRising = false;
   private hop = false;
@@ -79,6 +85,10 @@ export class Fighter {
   spared = false;
   /** Landed a toss and may still give chase, once. */
   chaseReady = false;
+  /** Knocked down: nothing connects and there is no way out until back up. */
+  floored = false;
+  /** Extra air knees left from an upward toss. */
+  juggle = 0;
   /** Frames left to start a follow-up after catching up. */
   pursuit = 0;
   /** Climb minus sink held, for aiming a toss. */
@@ -103,13 +113,14 @@ export class Fighter {
     this.grounded = true;
     this.flying = false;
     this.airFrames = 0;
-    this.lightBuffer = this.heavyBuffer = this.dashBuffer = this.jumpBuffer = this.diveBuffer = 0;
+    this.lightBuffer = this.heavyBuffer = this.dashBuffer = this.jumpBuffer = this.diveBuffer = this.grabBuffer = 0;
     this.jumpRising = false;
     this.dashGap = 999;
     this.guardAge = this.guardGap = this.escapeAge = this.escapeGap = 999;
     this.parryReady = this.escapeReady = false;
     this.combo = 0;
-    this.tossed = this.spared = this.chaseReady = false;
+    this.tossed = this.spared = this.chaseReady = this.floored = false;
+    this.juggle = 0;
     this.pursuit = this.hang = 0;
     this.setState('idle');
   }
@@ -123,7 +134,7 @@ export class Fighter {
   }
 
   get invulnerable() {
-    return this.spared || ['vanish', 'sidestep', 'down', 'getup', 'ko'].includes(this.state);
+    return this.spared || this.floored || ['vanish', 'sidestep', 'down', 'getup', 'grab', 'grabbed', 'ko'].includes(this.state);
   }
 
   gainStance(amount: number) {
@@ -181,7 +192,9 @@ export class Fighter {
     this.lift = (intent.rise ? 1 : 0) - (intent.descend ? 1 : 0);
     // A blow asked for during a chase waits for the arrival.
     const keep = this.state === 'chase' ? CHASE.maxFrames : BUFFER;
-    if (intent.lightPressed) this.lightBuffer = keep;
+    // Light while guarding is a grab, and so is its own button.
+    if (intent.grabPressed || (intent.lightPressed && intent.guardHeld)) this.grabBuffer = BUFFER;
+    else if (intent.lightPressed) this.lightBuffer = keep;
     if (intent.heavyPressed) this.heavyBuffer = keep;
     if (intent.dashPressed) {
       this.dashBuffer = BUFFER;
@@ -247,6 +260,11 @@ export class Fighter {
         break;
       case 'launched':
         this.updateLaunched(intent, foe);
+        break;
+      case 'grab':
+        this.updateGrab(foe);
+        break;
+      case 'grabbed':
         break;
       case 'down':
         this.brake(8);
@@ -520,6 +538,11 @@ export class Fighter {
       this.startAttack(this.heavyBuffer > 0 ? 'spike' : 'airKnee', foe);
       return true;
     }
+    if (this.grabBuffer > 0) {
+      this.grabBuffer = 0;
+      this.startAttack('grab', foe);
+      return true;
+    }
     if (this.heavyBuffer > 0) {
       this.startAttack(this.combo >= COMBO.finisherAt && !foe.tossed ? 'finisher' : 'heavy', foe);
       return true;
@@ -548,7 +571,7 @@ export class Fighter {
 
   startAttack(move: MoveId, foe: Fighter) {
     const spec = MOVES[move];
-    const approach = this.canRush(foe) ? this.planRush(foe, spec.startup) : null;
+    const approach = move !== 'grab' && this.canRush(foe) ? this.planRush(foe, spec.startup) : null;
     this.move = move;
     this.lightBuffer = this.heavyBuffer = 0;
     this.hasHit = false;
@@ -624,7 +647,9 @@ export class Fighter {
       return;
     }
     if (contactDone && this.connected && this.lightBuffer > 0 && this.move === 'airKnee') {
-      this.startAttack('airKick', foe);
+      const again = this.juggle > 0;
+      if (again) this.juggle--;
+      this.startAttack(again ? 'airKnee' : 'airKick', foe);
       return;
     }
     if (contactDone && this.lightBuffer > 0 && next > 0 && next < LIGHTS.length) {
@@ -639,7 +664,42 @@ export class Fighter {
     this.faceFoe(foe, foe.approach ? RUSH.guardTurn : 0.35);
     this.locomote(intent, MOVE.guardSpeed);
     if (this.tryDash(intent, foe)) return;
+    if (this.grabBuffer > 0 && this.tryAttack(foe)) return;
     if (!intent.guardHeld && this.frame > 6) this.setState('idle');
+  }
+
+  /** Takes hold of `foe`. From here both follow the finisher's script. */
+  seize(foe: Fighter, kind: number) {
+    this.grabKind = foe.grabKind = kind;
+    this.grabFrom.copy(this.pos);
+    this.grabYaw = yawOf(foe.pos.x - this.pos.x, foe.pos.z - this.pos.z);
+    this.flying = foe.flying = false;
+    this.vel.set(0, 0, 0);
+    foe.vel.set(0, 0, 0);
+    this.setState('grab', SCRIPTS[kind].frames);
+    foe.setState('grabbed', SCRIPTS[kind].frames);
+  }
+
+  private updateGrab(foe: Fighter) {
+    const script = SCRIPTS[this.grabKind];
+    const { a, d } = script.at(this.frame, -this.grabFrom.y);
+    const forward = forwardOf(this.grabYaw);
+    const move = (who: Fighter, [ahead, up, side]: Spot) => {
+      const target = this.grabFrom.clone().addScaledVector(forward, ahead);
+      target.x += forward.z * side;
+      target.z -= forward.x * side;
+      target.y = Math.max(0, target.y + up);
+      who.vel.subVectors(target, who.pos).divideScalar(DT);
+    };
+    move(this, a);
+    if (foe.state === 'grabbed') {
+      move(foe, d);
+      this.faceFoe(foe, 1);
+      foe.faceFoe(this, 1);
+    }
+    if (this.frame < this.duration) return;
+    this.vel.set(0, 0, 0);
+    this.setState('idle');
   }
 
   /** Begins the slip around `foe`. `side` is +1 or -1, the way round. */
@@ -677,7 +737,7 @@ export class Fighter {
     this.vel.x *= 0.982;
     this.vel.z *= 0.982;
     // Air recovery before the ground arrives: dash away, or stop dead and guard.
-    const free = this.frame > this.escapeAt && !this.grounded && !this.broken;
+    const free = this.frame > this.escapeAt && !this.grounded && !this.broken && !this.floored;
     if (free && this.dashBuffer > 0) {
       this.flying = true;
       this.tryDash(intent, foe);
@@ -711,7 +771,7 @@ export class Fighter {
   }
 
   private integrate() {
-    const held = ['dash', 'chase', 'attack', 'dive', 'sidestep', 'launched'].includes(this.state);
+    const held = ['dash', 'chase', 'attack', 'dive', 'sidestep', 'launched', 'grab', 'grabbed'].includes(this.state);
     if (!this.grounded && !this.flying && !held) {
       this.vel.y -= MOVE.gravity * (Math.abs(this.vel.y) < 3 ? MOVE.hangScale : 1) * DT;
     }
@@ -737,6 +797,7 @@ export class Fighter {
     this.dashBuffer--;
     this.jumpBuffer--;
     this.diveBuffer--;
+    this.grabBuffer--;
   }
 
   private touchDown() {

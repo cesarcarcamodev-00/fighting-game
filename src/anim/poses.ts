@@ -458,3 +458,22 @@ export const spikeHit = s({
   hipR: [-0.5, 0, -0.12],
   kneeR: [1.2, 0, 0],
 });
+
+/** Both hands out to take hold. */
+export const grabReach = s({ spine: [0.3, 0, 0], neck: [-0.35, 0.5, 0], shoulderL: [-1.55, 0, 0.2], elbowL: [-0.35, 0, 0], shoulderR: [-1.5, 0, -0.2], elbowR: [-0.4, 0, 0] });
+/** Victim pressed overhead, knees bent to take the weight. */
+export const grabLift = s({ root: [0, 0, 0], hips: [0, 0, 0], spine: [-0.1, 0, 0], neck: [-0.2, 0.3, 0], shoulderL: [-2.95, 0, 0.12], elbowL: [-0.1, 0, 0], shoulderR: [-2.95, 0, -0.12], elbowR: [-0.1, 0, 0], hipL: [-0.55, 0, 0.3], kneeL: [0.9, 0, 0], hipR: [-0.55, 0, -0.3], kneeR: [0.9, 0, 0] });
+/** Leaning away from a weight swung on straight arms. */
+export const grabSwing = s({ root: [-0.22, 0, 0], hips: [0, 0, 0], spine: [-0.05, 0, 0], chest: [0, 0, 0], neck: [0.1, 0, 0], shoulderL: [-1.45, 0, -0.42], elbowL: [-0.05, 0, 0], shoulderR: [-1.45, 0, 0.42], elbowR: [-0.05, 0, 0], hipL: [-0.45, 0, 0.35], kneeL: [0.8, 0, 0], hipR: [-0.1, 0, -0.35], kneeR: [0.7, 0, 0] });
+
+const limp = (tilt: number, arms: number, legs: number, knees: number) =>
+  s({ root: [tilt, 0, 0], hips: [0, 0, 0], spine: [-0.1, 0, 0], chest: [-0.1, 0, 0], neck: [-0.2, 0, 0], shoulderL: [arms, 0, 0.8], elbowL: [-0.2, 0, 0], shoulderR: [arms, 0, -0.8], elbowR: [-0.2, 0, 0], hipL: [-0.1, 0, legs], kneeL: [knees, 0, 0], hipR: [-0.1, 0, -legs], kneeR: [knees, 0, 0] });
+/** Flat on their back in the air, sprawled. */
+export const heldFlat = limp(-1.57, -1.2, 0.35, 0.3);
+/** Turned head down, straight as a post. */
+export const heldDown = limp(-3.14, -0.2, 0.18, 0.15);
+/** Swung by the ankles: legs together, arms flung past the head. */
+export const heldSwung = limp(-1.57, -2.9, 0.05, 0.05);
+/** Folded round a blow from the front, or arched by one from behind. */
+export const struckFront = s({ root: [-0.35, 0, 0], hips: [0, 0, 0], spine: [0.7, 0, 0], chest: [0.5, 0, 0], neck: [0.4, 0, 0], shoulderL: [-1.3, 0, 0.3], elbowL: [-0.4, 0, 0], shoulderR: [-1.3, 0, -0.3], elbowR: [-0.4, 0, 0], hipL: [-1.3, 0, 0.1], kneeL: [0.8, 0, 0], hipR: [-1.1, 0, -0.1], kneeR: [1, 0, 0] });
+export const struckBack = s({ root: [0.35, 0, 0], hips: [0, 0, 0], spine: [-0.6, 0, 0], chest: [-0.55, 0, 0], neck: [-0.6, 0, 0], shoulderL: [0.6, 0, 0.9], elbowL: [-0.2, 0, 0], shoulderR: [0.6, 0, -0.9], elbowR: [-0.2, 0, 0], hipL: [0.4, 0, 0.15], kneeL: [0.9, 0, 0], hipR: [0.6, 0, -0.15], kneeR: [0.7, 0, 0] });

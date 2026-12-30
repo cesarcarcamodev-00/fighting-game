@@ -1,11 +1,11 @@
 import { Vector3, WebGLRenderer } from 'three';
 import { Sfx } from './audio/sfx';
-import { BODY_BLOWS, DT, HEAVIES, LINK, MATCH, MOVES } from './config/tuning';
+import { BODY_BLOWS, DT, GAME_SPEED, HEAVIES, LINK, MATCH, MOVES } from './config/tuning';
 import { Input } from './core/input';
 import { TouchControls } from './core/touch';
 import { linkOpen } from './helpers/link';
 import { easeInOut } from './helpers/math';
-import { centerOf, hearFrom } from './helpers/spatial';
+import { centerOf, forwardOf, hearFrom } from './helpers/spatial';
 import { buildStage } from './helpers/stage';
 import { ChaseCamera } from './render/camera';
 import { Effects } from './render/effects';
@@ -14,6 +14,7 @@ import { AdaptiveResolution } from './render/resolution';
 import { Ai, type AiMode } from './sim/ai';
 import type { SimEvent } from './sim/types';
 import { Match, type Cue } from './sim/match';
+import { GRABS } from './helpers/grab';
 import { ADVANCED, BASICS, CHASE_LESSON, type Words } from './tutorial/lessons';
 import { Tutorial } from './tutorial/tutorial';
 import { isMine, linkTo, myKey, myRoom, roomInUrl, showInUrl } from './net/link';
@@ -201,7 +202,21 @@ const present = (event: SimEvent) => {
   const { pos, dir, power, who } = event;
   const from = hearFrom(chase.camera, pos);
   switch (event.type) {
+    case 'grab':
+      touch.buzz(40);
+      effects.flash(pos, views[who].energy, 0.6);
+      effects.shockwave(pos, dir, views[who].energy, 3);
+      sfx.crack(from);
+      slowmo = 0.45;
+      hud.callout(GRABS[world.fighters[who].grabKind], '#ffd23f');
+      break;
     case 'hit':
+      if (event.thrown) {
+        for (const facing of [new Vector3(0, 1, 0), dir]) effects.shockwave(pos, facing, 0xffd23f, 9);
+        effects.sparks(pos, dir, 0xffffff, 40, 30);
+        sfx.boom(from);
+        slowmo = 0.7;
+      }
       touch.buzz(12 + power * 28);
       effects.flash(pos, 0xffffff, 0.1 + power * 0.2);
       effects.sparks(pos, dir, event.counter ? 0xff4d6d : 0xffd27a, 8 + Math.round(power * 18), 10 + power * 22);
@@ -351,7 +366,7 @@ const present = (event: SimEvent) => {
       break;
     case 'swing': {
       const { move, frame } = world.fighters[who];
-      sfx.swing(who, HEAVIES.includes(move), (MOVES[move].startup - frame) * DT, from);
+      sfx.swing(who, HEAVIES.includes(move), ((MOVES[move].startup - frame) * DT) / GAME_SPEED, from);
       break;
     }
     case 'ko':
@@ -383,9 +398,27 @@ const announce = ({ type, who }: Cue) => {
 const FACE_OFF = new Vector3(0, 1.1, 0);
 /** Side-on, or on an upright screen from further back and more behind, where both fighters fit. */
 const faceOff = () => (chase.upright ? { from: 0.75, distance: 15 } : { from: 1.7, distance: 8.5 });
+/** Angle from the line of the grab, distance and height for each finisher. Held still, so the move reads. */
+const GRAB_SHOTS = [
+  { angle: 1.57, distance: 8, height: 0 },
+  { angle: 0.9, distance: 7, height: 3.6 },
+  { angle: 1.57, distance: 8.5, height: 0 },
+];
 /** Points the camera: circling before a round and after a knockout, behind the player in between. */
 const film = (dt: number) => {
-  if (match.phase === 'intro') {
+  const grabber = match.phase === 'fight' ? world.fighters.findIndex((f) => f.state === 'grab') : -1;
+  document.body.classList.toggle('cinema', grabber >= 0);
+  if (grabber >= 0) {
+    const { grabKind, grabYaw, pos } = world.fighters[grabber];
+    const shot = GRAB_SHOTS[grabKind];
+    // Once the victim is let go, stay with the spot instead of being dragged after them.
+    const held = world.fighters[1 - grabber].state === 'grabbed';
+    // A throw leaves the shot; the other two end with the victim at the grabber's feet, so both stay in it.
+    const thrown = !held && grabKind === 1;
+    const center = thrown ? pos.clone().addScaledVector(forwardOf(grabYaw), 1.5) : views[0].position.clone().lerp(views[1].position, 0.5);
+    center.y += 1;
+    chase.shot(center, grabYaw + shot.angle, shot.distance, shot.height, dt * 5);
+  } else if (match.phase === 'intro') {
     // Swings from the side round to behind the player.
     const t = Math.min(1, match.frame / match.introFrames);
     const { from, distance } = faceOff();
@@ -452,7 +485,7 @@ renderer.setAnimationLoop((now: number) => {
   }
   slowmo = Math.max(0, slowmo - dt);
   const pace = tutorial.active ? tutorial.pace : 1;
-  const scale = slowmo > 0 ? Math.min(0.35, pace) : pace;
+  const scale = GAME_SPEED * (slowmo > 0 ? Math.min(0.35, pace) : pace);
 
   commands();
   chase.turn(input.mouseX, input.mouseY, input.locked);
@@ -485,6 +518,7 @@ renderer.setAnimationLoop((now: number) => {
     if (offset) f.pos.sub(offset);
     if (views[i].stepped) sfx.step(Math.min(1, f.vel.length() / 16), hearFrom(chase.camera, f.pos));
   });
+  world.fighters.forEach((f, i) => views[i].follow(f, views[1 - i], dt * scale));
   // Closes on the opponent while a chase can be linked, and turns gold when it is time.
   const me = world.fighters[seat];
   if (me.linkAge >= 0) {

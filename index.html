@@ -48,6 +48,10 @@
       #menu dt { font-weight: 700; }
       #menu dd { margin: 0; opacity: 0.85; }
       [hidden] { display: none !important; }
+      body::before, body::after { content: ''; position: fixed; left: 0; width: 100%; height: 0; background: #000; pointer-events: none; transition: height 0.25s; }
+      body::before { top: 0; } body::after { bottom: 0; }
+      body.cinema::before, body.cinema::after { height: 8%; }
+      body.cinema #combo { display: none; }
       body.touch .keys-only, body:not(.touch) .touch-only { display: none !important; }
       #stick { position: fixed; left: 0; top: 22%; bottom: 0; width: 46%; touch-action: none; }
       #stick .base { position: fixed; left: calc(94px + env(safe-area-inset-left)); top: calc(100% - 94px); width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid #fff6; background: #0003; opacity: 0.5; }
@@ -64,6 +68,7 @@
         #stick .base { top: calc(100% - 140px); }
         #pads button { bottom: calc(var(--y) + 44px + env(safe-area-inset-bottom)); }
         #pads [data-key='KeyF'] { --x: 14px !important; --y: 202px !important; }
+        #pads [data-key='KeyG'] { --x: 104px !important; --y: 198px !important; }
         #again { bottom: 38%; }
         #call { padding: 0 16px; box-sizing: border-box; }
       }
@@ -140,6 +145,7 @@
         <button data-key="KeyJ" data-slide style="--x: 112px; --y: 14px; --d: 82px">Light</button>
         <button class="heavy" data-key="KeyK" data-slide style="--x: 104px; --y: 106px; --d: 80px">Heavy</button>
         <button data-key="KeyF" style="--x: 202px; --y: 64px; --d: 72px">Guard</button>
+        <button data-key="KeyG" style="--x: 198px; --y: 146px; --d: 64px">Grab</button>
       </div>
       <button id="pause" aria-label="Pause">II</button>
       <button id="again" hidden>Rematch</button>
@@ -216,7 +222,7 @@
               <dt>Light</dt><dd>Up to 5 hits: two punches, three kicks</dd>
               <dt>Heavy</dt><dd>Goes through guard; after 2 hits in a row it tosses them</dd>
               <dt>Dash in a light rush</dt><dd>Feint: tap again early to break off into another dash</dd>
-              <dt>Aim the toss</dt><dd>Stick forward is far, back is up, sides go sideways. Swipe down on Heavy to slam</dd>
+              <dt>Aim the toss</dt><dd>Stick up sends them up, down knocks them down, left and right throw them sideways</dd>
               <dt>Dash after a toss</dt><dd>Chase; then Light for two hits or Heavy to spike. Dash on the ring to go again</dd>
             </dl>
           </section>
@@ -224,6 +230,7 @@
             <h2>Defend</h2>
             <dl>
               <dt>Guard</dt><dd>Hold against lights. Heavies go through it</dd>
+              <dt>Grab</dt><dd>Beats guard and cannot be slipped. Dash away or hit first</dd>
               <dt>Guard, timed</dt><dd>Eyes flash red: tap just before the heavy lands to slip aside, even mid-combo</dd>
               <dt>Dash</dt><dd>Dodge any hit; just before it lands, vanish behind them (15 stance)</dd>
               <dt>Dash in a combo</dt><dd>One press just before the next hit escapes (30 stance)</dd>
@@ -252,7 +259,7 @@
               <dt>Right click, K</dt><dd>Heavy, goes through guard; after 2 hits in a row it tosses them</dd>
               <dt>Attack in a dash</dt><dd>Curves in from the side you hold: A or D for a flank, Space for above, C for below. Gets round a held guard</dd>
               <dt>Shift in a light rush</dt><dd>Feint: break off into another dash</dd>
-              <dt>Hold to aim toss</dt><dd>W far, S or Space up, A or D sideways, C down</dd>
+              <dt>Hold to aim toss</dt><dd>W up, S knocks down, A and D sideways</dd>
               <dt>Shift after a toss</dt><dd>Chase; then light for two quick hits, or heavy to spike</dd>
               <dt>Shift on the ring</dt><dd>Chase again; the timing tightens every time</dd>
             </dl>
@@ -261,6 +268,7 @@
             <h2>Defend</h2>
             <dl>
               <dt>F</dt><dd>Hold to guard against lights. Heavies go through it</dd>
+              <dt>G, or F + click</dt><dd>Grab. Beats guard and cannot be slipped. Dash away or hit first</dd>
               <dt>F, timed</dt><dd>Red flash means a heavy, always with the same timing: tap just before it lands to slip aside, even mid-combo. Hold A or D to pick the side</dd>
               <dt>Shift</dt><dd>Dodge any hit, heavies too: dash away or to the side</dd>
               <dt>Shift, timed</dt><dd>Vanish behind them just before a hit lands (15 stance)</dd>

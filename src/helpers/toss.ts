@@ -3,20 +3,28 @@ import { TOSS } from '../config/tuning';
 
 export type TossAim = keyof typeof TOSS;
 
-/** Reads the held direction as an aim. `dir` points from the attacker to the target, `lift` is climb minus sink. */
+/** How far the stick must be pushed to count as pointing somewhere. */
+const POINTING = 0.3;
+
+/** Sideways part of the held direction, seen from the attacker. */
+const acrossOf = (dir: Vector3, wish: Vector3) => wish.clone().addScaledVector(dir, -wish.dot(dir));
+
+/**
+ * Reads the held controls as an aim, the way they look on screen: stick up (toward the target) is up,
+ * stick down is down, left and right are sideways. Jump and sink also mean up and down.
+ * `dir` points from the attacker to the target.
+ */
 export const aimOf = (dir: Vector3, wish: Vector3, lift: number): TossAim => {
   if (lift < 0) return 'down';
   if (lift > 0) return 'up';
+  if (wish.length() <= POINTING) return 'plain';
   const along = wish.dot(dir);
-  const across = wish.clone().addScaledVector(dir, -along).length();
-  if (across > 0.5 && across > Math.abs(along)) return 'side';
-  if (along > 0.5) return 'far';
-  return along < -0.5 ? 'up' : 'plain';
+  if (acrossOf(dir, wish).length() > Math.abs(along)) return 'side';
+  return along > 0 ? 'up' : 'down';
 };
 
 export const tossVelocity = (aim: TossAim, dir: Vector3, wish: Vector3) => {
   const { speed, lift } = TOSS[aim];
-  const course = dir.clone();
-  if (aim === 'side') course.multiplyScalar(0.45).add(wish.clone().addScaledVector(dir, -wish.dot(dir)).normalize()).normalize();
+  const course = aim === 'side' ? acrossOf(dir, wish).normalize() : dir.clone();
   return course.multiplyScalar(speed).setY(lift);
 };

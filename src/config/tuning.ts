@@ -2,6 +2,8 @@
 
 export const FPS = 60;
 export const DT = 1 / FPS;
+/** How fast the whole game plays. The rules still count in frames; each one just takes longer to arrive. */
+export const GAME_SPEED = 0.89;
 
 export const ARENA = { radius: 70, ceiling: 45 };
 
@@ -142,7 +144,7 @@ export const AIR_MOVES = ['airKnee', 'airKick', 'spike'] as const;
 /** Blows that land with full weight, and those that sink into the body. */
 export const HEAVIES: readonly string[] = ['heavy', 'finisher', 'spike'];
 export const BODY_BLOWS: readonly string[] = ['roundhouse', 'gutKick', 'airKnee', 'airKick', 'dashStrike'];
-export type MoveId = (typeof LIGHTS)[number] | (typeof AIR_MOVES)[number] | 'dashStrike' | 'heavy' | 'finisher';
+export type MoveId = (typeof LIGHTS)[number] | (typeof AIR_MOVES)[number] | 'dashStrike' | 'heavy' | 'finisher' | 'grab';
 
 export interface MoveSpec {
   startup: number;
@@ -166,6 +168,8 @@ export const MOVES: Record<MoveId, MoveSpec> = {
   roundhouse: { startup: 8, active: 3, recovery: 15, damage: 4, range: 2.0, lunge: 11, push: 4, hitstop: 6, stun: 24 },
   gutKick: { startup: 8, active: 3, recovery: 16, damage: 4, range: 2.0, lunge: 11, push: 4, hitstop: 6, stun: 26 },
   heelKick: { startup: 11, active: 3, recovery: 20, damage: 5, range: 2.1, lunge: 11, push: 4, hitstop: 8, stun: 27 },
+  // Beats a guard and cannot be slipped. Slower than a jab, and wide open if it misses. Its damage is in the finisher.
+  grab: { startup: 12, active: 3, recovery: 28, damage: 0, range: 1.9, lunge: 11, push: 0, hitstop: 8, stun: 0 },
   // Opens a string from a dash. Slower than a jab, because it covers so much ground.
   dashStrike: { startup: 15, active: 3, recovery: 20, damage: 5, range: 2.2, lunge: 14, push: 4, hitstop: 9, stun: 27 },
   heavy: { startup: HEAVY_STARTUP, active: 4, recovery: 24, damage: 9, range: 2.2, lunge: 13, push: 6, hitstop: 11, stun: 28 },
@@ -175,6 +179,9 @@ export const MOVES: Record<MoveId, MoveSpec> = {
   airKick: { startup: 9, active: 3, recovery: 18, damage: 4, range: 2.4, lunge: 11, push: 15, hitstop: 9, stun: 60 },
   spike: { startup: HEAVY_STARTUP, active: 4, recovery: 22, damage: 10, range: 2.4, lunge: 11, push: 6, hitstop: 16, stun: 60 },
 };
+
+/** Stance a grab takes from its victim. */
+export const GRAB_STEAL = 12;
 
 export const COMBO = {
   /** Most extra stun a prompt heavy adds so that it still connects. A late one lets them recover first. */
@@ -187,14 +194,26 @@ export const COMBO = {
   spentAt: 5,
 };
 
-/** Where the finisher sends them, by held direction. `rebound` is the share of the fall kept as a bounce. */
+/** Where the finisher sends them: stick or keys up, down, left or right. `rebound` is the share of the fall kept as a bounce. */
 export const TOSS = {
   plain: { speed: 26, lift: 7, rebound: 0.35 },
-  far: { speed: 33, lift: 8, rebound: 0.35 },
   side: { speed: 26, lift: 7, rebound: 0.35 },
   up: { speed: 5, lift: 21, rebound: 0.3 },
-  down: { speed: 7, lift: -24, rebound: 0.45 },
+  down: { speed: 7, lift: -24, rebound: 0 },
 };
+
+/** Endings that put the opponent on the floor, safe from more hits, instead of setting up a chase. */
+export const KNOCKDOWN = {
+  /** Stance won by landing the whole light string. */
+  stringSteal: 15,
+  stringPush: 8,
+  stringLift: 5,
+  /** Extra damage for a finisher aimed into the ground. */
+  slamDamage: 4,
+};
+
+/** Extra knees allowed before the air kick after chasing an upward toss. */
+export const JUGGLE = 2;
 
 /** Best of three. Times are in frames. */
 export const MATCH = {

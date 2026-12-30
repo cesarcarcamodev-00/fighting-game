@@ -18,10 +18,82 @@ const attackClips: Record<MoveId, Key[]> = {
   dashStrike: strikeClip(MOVES.dashStrike, P.dashStrikeWind, P.dashStrikeHit, P.stance),
   heavy: strikeClip(MOVES.heavy, P.heavyWind, P.heavyHit, P.stance),
   finisher: strikeClip(MOVES.finisher, P.launchKickWind, P.launchKickHit, P.stance),
+  grab: strikeClip(MOVES.grab, P.stance, P.grabReach, P.stance),
   airKnee: strikeClip(MOVES.airKnee, P.airKneeWind, P.airKneeHit, M.hover),
   airKick: strikeClip(MOVES.airKick, P.airKickWind, P.airKickHit, M.hover),
   spike: strikeClip(MOVES.spike, P.spikeWind, P.spikeHit, M.hover),
 };
+
+/** The grabber's side of each finisher, in the order of `GRABS`. */
+const grabClips: Key[][] = [
+  [
+    { frame: 0, pose: P.grabReach },
+    { frame: 8, pose: P.grabReach },
+    { frame: 22, pose: P.grabLift, ease: easeOut },
+    { frame: 46, pose: P.grabLift },
+    { frame: 54, pose: P.spikeWind },
+    { frame: 66, pose: P.spikeHit, ease: easeIn },
+    { frame: 78, pose: P.spikeHit },
+    { frame: 92, pose: P.stance },
+  ],
+  [
+    { frame: 0, pose: P.grabReach },
+    { frame: 14, pose: P.grabSwing },
+    { frame: 62, pose: P.grabSwing },
+    { frame: 68, pose: P.grabLift, ease: easeOut },
+    { frame: 78, pose: P.grabLift },
+    { frame: 90, pose: P.stance },
+  ],
+  [
+    { frame: 0, pose: P.grabReach },
+    { frame: 8, pose: P.jabWind },
+    { frame: 14, pose: P.crossHit, ease: easeIn },
+    { frame: 22, pose: P.roundhouseWind },
+    { frame: 28, pose: P.roundhouseHit, ease: easeIn },
+    { frame: 33, pose: P.roundhouseHit },
+    { frame: 39, pose: P.airKickWind },
+    { frame: 42, pose: P.airKickHit, ease: easeIn },
+    { frame: 47, pose: P.airKickHit },
+    { frame: 53, pose: P.airKneeWind },
+    { frame: 56, pose: P.airKneeHit, ease: easeIn },
+    { frame: 61, pose: P.airKneeHit },
+    { frame: 70, pose: P.spikeWind, ease: easeOut },
+    { frame: 76, pose: P.spikeHit, ease: easeIn },
+    { frame: 90, pose: P.spikeHit },
+    { frame: 104, pose: P.stance },
+  ],
+];
+/** The other side of each, keyed to the same frames. Nothing loops, so the body never flickers. */
+const grabbedClips: Key[][] = [
+  [
+    { frame: 0, pose: P.hitBody },
+    { frame: 8, pose: P.hitBody },
+    { frame: 22, pose: P.heldFlat },
+    { frame: 46, pose: P.heldFlat },
+    { frame: 54, pose: P.heldDown },
+    { frame: 92, pose: P.heldDown },
+  ],
+  [
+    { frame: 0, pose: P.hitBody },
+    { frame: 14, pose: P.heldSwung },
+    { frame: 90, pose: P.heldSwung },
+  ],
+  [
+    { frame: 0, pose: P.hitBody },
+    { frame: 10, pose: P.hitHead },
+    { frame: 22, pose: P.launched },
+    { frame: 27, pose: P.launched },
+    { frame: 29, pose: P.struckFront, ease: easeOut },
+    { frame: 41, pose: P.launched },
+    { frame: 43, pose: P.struckBack, ease: easeOut },
+    { frame: 55, pose: P.launched },
+    { frame: 57, pose: P.hitHead, ease: easeOut },
+    { frame: 68, pose: P.heldFlat },
+    { frame: 75, pose: P.heldFlat },
+    { frame: 78, pose: P.struckFront, ease: easeOut },
+    { frame: 104, pose: P.heldFlat },
+  ],
+];
 
 const sidestepKeys: Key[] = [
   { frame: 0, pose: M.slipL },
@@ -51,7 +123,7 @@ const AIR_LEGS = new Set(['attack', 'guard', 'blockstun', 'stagger', 'hit']);
 /** Strikes whose legs are part of the blow, so they keep them in the air. */
 const KICKS = new Set<MoveId>([...AIR_MOVES, 'dashStrike', 'roundhouse', 'gutKick', 'heelKick', 'finisher']);
 /** States that bring the hands up. */
-const FIGHTING = new Set(['attack', 'guard', 'blockstun', 'stagger', 'hit', 'launched', 'sidestep', 'vanish', 'chase']);
+const FIGHTING = new Set(['attack', 'guard', 'blockstun', 'stagger', 'hit', 'launched', 'sidestep', 'vanish', 'chase', 'grab', 'grabbed']);
 /** Seconds the hands stay up after the last of them. */
 const WARY = 1.6;
 
@@ -97,6 +169,7 @@ export class Animator {
   private clock = Math.random() * 10;
   private spin: Spin | null = null;
   private dashKind: DashKind = 'forward';
+  private held = false;
   private landing: { pose: Pose; time: number; hold: number } | null = null;
   private airborne = false;
   private lastYaw = 0;
@@ -203,13 +276,15 @@ export class Animator {
       this.dashKind = 'forward';
     } else if (f.state === 'attack' && f.move === 'airKick') {
       this.whirl(1, 1, (MOVES.airKick.startup - 1) / 60);
-    } else if (f.state === 'launched') {
+    } else if (f.state === 'launched' && !(this.held && (f.vel.y < 0 || f.pos.y < 2))) {
+      // Driven into the floor out of a grab, they go straight down with no flip.
       this.whirl(0, -1, 0.7);
     } else if (f.state === 'sidestep') {
       this.whirl(2, f.orbit.side > 0 ? 1 : -1, (SIDESTEP.frames - 2) / 60);
     } else if (f.state === 'vanish') {
       this.whirl(1, 1, 0.12);
     }
+    this.held = f.state === 'grabbed';
   }
 
   private blendFor(f: Fighter) {
@@ -254,8 +329,20 @@ export class Animator {
         sampleClip(out, f.orbit.side > 0 ? sidestepClips.right : sidestepClips.left, frame);
         break;
       case 'launched':
+        // Put straight into the floor by a grab, they are already lying there.
+        if (f.floored && f.grounded) {
+          out.set(P.down);
+          break;
+        }
         out.set(P.launched);
         addJoint(out, 'root', -clamp(f.vel.length() / 18, 0, 1) * 0.9);
+        break;
+      case 'grab':
+        sampleClip(out, grabClips[f.grabKind], frame);
+        break;
+      case 'grabbed':
+        // Whoever holds them sets the finisher; both count frames together.
+        sampleClip(out, grabbedClips[f.grabKind], frame);
         break;
       case 'down':
         out.set(P.down);

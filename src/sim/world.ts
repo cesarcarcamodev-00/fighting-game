@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
-import { AIR_MOVES, CHASE, COMBO, COUNTER, ESCAPE, HEAVIES, LINK, MOVES, RUSH, SIDESTEP, STANCE, TOSS } from '../config/tuning';
+import { AIR_MOVES, CHASE, COMBO, COUNTER, ESCAPE, GRAB_STEAL, HEAVIES, JUGGLE, KNOCKDOWN, LIGHTS, LINK, MOVES, RUSH, SIDESTEP, STANCE, TOSS } from '../config/tuning';
 import { centerOf, flatDistance, forwardOf, isFacing } from '../helpers/spatial';
+import { GRABS, SCRIPTS } from '../helpers/grab';
 import { linkDamage } from '../helpers/link';
 import { aimOf, tossVelocity } from '../helpers/toss';
 import { Fighter, type FighterHost } from './fighter';
@@ -43,6 +44,8 @@ export class World implements FighterHost {
 
     a.update(intents[0], b);
     b.update(intents[1], a);
+    if (a.state === 'grab') this.grabBlow(a, b);
+    if (b.state === 'grab') this.grabBlow(b, a);
     // A combo lasts only while its target is stuck in it.
     this.endCombo(a, b);
     this.endCombo(b, a);
@@ -63,12 +66,13 @@ export class World implements FighterHost {
     // Only just out of stun, with no chance to act yet.
     if (def.state === 'idle' && def.frame === 0) return;
     att.combo = 0;
-    att.pursuit = 0;
+    att.pursuit = att.juggle = 0;
     att.dropLinks();
-    def.tossed = def.spared = false;
+    def.tossed = def.spared = def.floored = false;
   }
 
   private separate(a: Fighter, b: Fighter) {
+    if (a.state === 'grab' || b.state === 'grab') return;
     const gap = flatDistance(a.pos, b.pos);
     if (gap >= 0.9 || Math.abs(a.pos.y - b.pos.y) > 1.6) return;
     const x = gap > 0.01 ? (b.pos.x - a.pos.x) / gap : 1;
@@ -83,6 +87,8 @@ export class World implements FighterHost {
   private connects(att: Fighter, def: Fighter) {
     if (att.state !== 'attack' || att.hasHit || def.invulnerable) return false;
     const spec = MOVES[att.move];
+    // A dash gets away from a grab, and nobody can be grabbed out of a combo.
+    if (att.move === 'grab' && ['dash', 'chase', 'boost', 'hit', 'launched'].includes(def.state)) return false;
     if (att.frame < spec.startup || att.frame >= spec.startup + spec.active) return false;
     // A last-moment dash is judged from where it began, so it vanishes instead of just leaving range.
     const target = this.vanishing(def) ? def.dashFrom : def.pos;
@@ -112,6 +118,12 @@ export class World implements FighterHost {
     const aHits = this.connects(a, b);
     const bHits = this.connects(b, a);
     const collide = a.rushing && b.rushing && a.pos.distanceTo(b.pos) < RUSH.clash;
+    // A blow that lands on the same frame as a grab wins.
+    if (aHits && bHits && (a.move === 'grab') !== (b.move === 'grab')) {
+      if (a.move === 'grab') this.strike(b, a);
+      else this.strike(a, b);
+      return;
+    }
     if (collide || (aHits && bHits)) {
       this.clash(a, b);
       return;
@@ -138,6 +150,7 @@ export class World implements FighterHost {
     // A finisher that arrives after the combo dropped is only a heavy.
     const spec = MOVES[att.move === 'finisher' && !finisher ? 'heavy' : att.move];
     att.hasHit = true;
+    if (att.move === 'grab') return this.grab(att, def);
     const dir = forwardOf(att.yaw);
     const pos = centerOf(def.pos).addScaledVector(dir, -0.35);
     pos.y += 0.3;
@@ -195,11 +208,22 @@ export class World implements FighterHost {
       att.gainStance(steal);
       const broke = steal > 0 && def.drainStance(steal);
       if (broke) this.breakStance(def, dir);
+      // The last light of an unbroken string. A stance break is worth more, so it wins.
+      const stringEnd = att.move === LIGHTS[LIGHTS.length - 1] && att.combo >= LIGHTS.length && !def.tossed && !broke;
       if (finisher) {
         const aim = aimOf(dir, att.wish, att.lift);
         def.launch(tossVelocity(aim, dir, att.wish), stun, TOSS[aim].rebound);
         def.tossed = true;
-        att.chaseReady = true;
+        if (aim === 'down') {
+          def.floored = true;
+          def.hp = Math.max(1, def.hp - KNOCKDOWN.slamDamage);
+        } else att.chaseReady = true;
+        att.juggle = aim === 'up' ? JUGGLE : 0;
+      } else if (stringEnd) {
+        att.gainStance(KNOCKDOWN.stringSteal);
+        if (def.drainStance(KNOCKDOWN.stringSteal)) this.breakStance(def, dir);
+        def.launch(dir.clone().multiplyScalar(KNOCKDOWN.stringPush).setY(KNOCKDOWN.stringLift), stun, 0);
+        def.tossed = def.floored = true;
       } else if (att.move === 'spike') {
         def.launch(def.vel.clone().setY(-CHASE.spikeSpeed), stun, CHASE.spikeRebound);
         def.spared = true;
@@ -236,6 +260,42 @@ export class World implements FighterHost {
     def.setState('ko');
     this.hitstop = 24;
     this.emit({ type: 'ko', pos: centerOf(def.pos), dir: velocity.clone().normalize(), power: 1, who: def.index });
+  }
+
+  private grab(att: Fighter, def: Fighter) {
+    // Varies like chance, but both players of an online match get the same one.
+    const kind = (att.serial * 7 + def.serial * 3 + Math.round(def.hp)) % GRABS.length;
+    this.hitstop = MOVES.grab.hitstop;
+    att.gainStance(GRAB_STEAL);
+    att.combo = att.pursuit = 0;
+    att.dropLinks();
+    def.drainStance(GRAB_STEAL);
+    att.seize(def, kind);
+    this.emit({ type: 'grab', pos: centerOf(def.pos), dir: forwardOf(att.yaw), power: 0.6, who: att.index });
+  }
+
+  /** The blows of a finisher, on the frames its script names. */
+  private grabBlow(att: Fighter, def: Fighter) {
+    const { beats, release } = SCRIPTS[att.grabKind];
+    const beat = beats.findIndex(([frame]) => frame === att.frame);
+    if (beat < 0 || def.state !== 'grabbed') return;
+    const [, damage] = beats[beat];
+    const last = beat === beats.length - 1;
+    const dir = forwardOf(att.grabYaw);
+    const pos = centerOf(def.pos);
+    this.hitstop = last ? 14 : 5;
+    this.emit({ type: 'hit', pos, dir, power: last ? 1 : 0.45, who: def.index, thrown: last });
+    if (!last) {
+      def.hp = Math.max(1, def.hp - damage);
+      return;
+    }
+    const velocity = dir.clone().multiplyScalar(release[0]).setY(release[1]);
+    this.damage(def, damage, velocity, 60);
+    if (def.hp > 0) {
+      def.launch(velocity, 60, 0);
+      def.tossed = def.floored = true;
+    }
+    if (def.pos.y < 0.3) this.emit({ type: 'slam', pos: def.pos.clone(), dir: new Vector3(0, 1, 0), power: 1, who: def.index, crater: true });
   }
 
   /** Timed guard: the attacker is left hanging while the defender slips round to their flank. */

@@ -7,6 +7,7 @@ import { lerpAngle } from '../helpers/math';
 import { pivot } from '../helpers/mesh';
 import type { Fighter } from '../sim/fighter';
 import type { Effects } from './effects';
+import { clinch, type Body } from './clinch';
 import { Sash } from './sash';
 
 export const PHASE_RED = 0xff1f3d;
@@ -23,6 +24,7 @@ const STRIKING: Record<MoveId, ('handL' | 'handR' | 'footL' | 'footR')[]> = {
   dashStrike: ['footR'],
   heavy: ['handR'],
   finisher: ['footR'],
+  grab: [],
   airKnee: ['footR'],
   airKick: ['footR'],
   spike: ['handL', 'handR'],
@@ -45,6 +47,8 @@ export class FighterView {
   private phase = 0;
   private streakTimer = 0;
   private furrowTimer = 0;
+  /** How far the body is drawn from its place, to stay in a grabber's hands. */
+  private nudge = new Vector3();
   /** Where the body was last frame. */
   private wake = new Vector3();
 
@@ -72,7 +76,8 @@ export class FighterView {
   update(f: Fighter, alpha: number, dt: number, shaking: boolean, effects: Effects) {
     this.time += dt;
     this.position.lerpVectors(f.prevPos, f.pos, alpha);
-    this.yaw = lerpAngle(this.yaw, f.yaw, 1 - Math.exp(-28 * dt));
+    // In a grab the two turn together exactly, or the hands would trail the ankles they hold.
+    this.yaw = f.state === 'grab' || f.state === 'grabbed' ? f.yaw : lerpAngle(this.yaw, f.yaw, 1 - Math.exp(-28 * dt));
 
     const { group, material } = this.rig.body;
     group.position.copy(this.position);
@@ -107,6 +112,24 @@ export class FighterView {
     this.trails(f, effects);
   }
 
+  /** Called once both bodies are posed: moves this one to where the grabber's hands and blows are. */
+  follow(f: Fighter, grabber: FighterView, dt: number) {
+    const held = f.state === 'grabbed';
+    if (held) this.nudge.copy(clinch(f.grabKind, f.frame, grabber.point, this.point));
+    // Let go, it slides back to where the sim says it is.
+    else this.nudge.multiplyScalar(Math.exp(-12 * dt));
+    this.rig.body.group.position.add(this.nudge);
+    if (held) {
+      const low = Math.min(this.point('neck').y, this.point('footL').y, this.point('footR').y, this.point('hips').y) - 0.15;
+      if (low < 0) this.rig.body.group.position.y -= low;
+    }
+  }
+
+  private point: Body = (joint) => {
+    const { body } = this.rig;
+    return (joint === 'handL' || joint === 'handR' ? body[joint] : body.joints[joint]).getWorldPosition(new Vector3());
+  };
+
   private updateAura(f: Fighter) {
     const rushing = (f.state === 'boost' && !f.grounded) || f.state === 'dive';
     const strength = rushing ? 0.2 : 0;
@@ -121,7 +144,7 @@ export class FighterView {
 
   private speedEffects(f: Fighter, dt: number, effects: Effects) {
     this.ghostTimer -= dt;
-    if ((f.state === 'dash' || f.state === 'chase') && this.ghostTimer <= 0) {
+    if ((f.state === 'dash' || f.state === 'chase' || (f.state === 'grab' && f.vel.length() > 6)) && this.ghostTimer <= 0) {
       this.ghostTimer = 0.06;
       effects.ghost(this.rig.body.group, this.energy);
     }
@@ -139,6 +162,8 @@ export class FighterView {
       }
     }
     const speed = f.vel.length();
+    // The path of a swung or plunging body.
+    if (f.state === 'grabbed' && speed > 8) effects.ribbon(this.wake, center, 0xffffff, 0.06);
     if (f.state === 'launched' && speed > 14) {
       effects.ribbon(this.wake, center, 0xffffff, 0.05);
       // Thrown low enough to tear up the ground on the way.

@@ -55,11 +55,22 @@ export class Ai {
     }
     // Throwing: pick an aim for each toss, then usually go after them.
     if (me.state === 'attack' && me.move === 'finisher' && !me.hasHit) {
-      const aim = me.serial % 4;
+      const aim = me.serial % 5;
       if (aim === 0) move(-dx, -dz);
       else if (aim === 1) move(dx, dz);
       else if (aim === 2) move(-dz, dx);
+      else if (aim === 3) intent.descend = true;
+      else intent.rise = true;
       return intent;
+    }
+    // Goes for a grab when the guard is up, and now and then regardless.
+    if (me.state === 'idle' && gap < 1.9 && ['idle', 'guard'].includes(foe.state) && Math.random() < (foe.state === 'guard' ? 0.05 : 0.008) * skill) {
+      intent.grabPressed = true;
+      return intent;
+    }
+    // Times a heavy to meet them as they stand up.
+    if (foe.state === 'getup' && foe.frame <= 2 && me.state === 'idle' && gap < 3) {
+      intent.heavyPressed = Math.random() < 0.2 * skill;
     }
     // Linking another chase takes a press inside the window, so hold still until then.
     if (me.linkWait || me.linkAge >= 0) {
@@ -128,6 +139,12 @@ export class Ai {
     if (foe.frame < MOVES[foe.move].startup - 6) return;
     this.seen = foe.serial;
     const roll = Math.random();
+    // Guard does not stop a grab: dash away, or jab first.
+    if (foe.move === 'grab') {
+      if (roll < 0.35 * skill) intent.dashPressed = true;
+      else if (roll < 0.7 * skill) intent.lightPressed = true;
+      return;
+    }
     // Guard does not stop a heavy: slip it, dash out, or take it.
     if (HEAVIES.includes(foe.move)) {
       // Harder to time while being hit than when seen coming.

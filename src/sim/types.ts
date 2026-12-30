@@ -22,6 +22,7 @@ export interface Intent {
   heavyPressed: boolean;
   guardPressed: boolean;
   guardHeld: boolean;
+  grabPressed: boolean;
 }
 
 export type FighterState =
@@ -40,6 +41,8 @@ export type FighterState =
   | 'launched'
   | 'down'
   | 'getup'
+  | 'grab'
+  | 'grabbed'
   | 'ko';
 
 export type EventType =
@@ -59,6 +62,7 @@ export type EventType =
   | 'catch'
   | 'dash'
   | 'rush'
+  | 'grab'
   | 'ko';
 
 export interface SimEvent {
@@ -82,6 +86,8 @@ export interface SimEvent {
   flanked?: boolean;
   /** A vanish out of the middle of a combo. */
   escape?: boolean;
+  /** The blow that ends a grab. */
+  thrown?: boolean;
   /** How many chases have been linked so far. */
   loops?: number;
 }

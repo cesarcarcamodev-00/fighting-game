@@ -82,6 +82,10 @@ Best of three. The rules are in `src/sim/match.ts`: who may act, who won, and wh
 
 Left click (J) is light, a string of two punches and three kicks. Right click (K) is heavy and goes through guard. After two hits in a row a heavy becomes the finisher and knocks the opponent away. Further hits past five barely stun, so combos always end.
 
+### Grab
+
+G, or light while holding guard (Grab on touch). It beats a guard and cannot be slipped. A dash gets away, a jab beats it to the punch, and a miss leaves you open. It cannot catch someone already in a combo. A catch plays one of three finishers (Sky Driver, Cyclone, Meteor Barrage), all for the same damage. Their scripts are in `src/helpers/grab.ts`.
+
 ### Rush attacks
 
 Attack during a dash, boost or dive to curve in on the opponent from up to 14 m away. The held direction picks the line: W straight in, A or D round to a flank, Space from above, C from below (when they are in the air). It works in the middle of a string too, so a dash can carry the next hit round to another side.
@@ -96,9 +100,15 @@ The curve is in `src/helpers/approach.ts`, its numbers under `RUSH` in `src/conf
 
 ### Aimed toss and chase
 
-Hold a direction as the finisher lands to aim it: W far, S or Space up, A or D sideways, C into the ground for a bounce. Then press Shift once to chase. On arrival, light is two quick kicks and heavy is a spike into the ground. An instant chase into light is certain; the spike is a heavy, so it can be slipped or escaped.
+Hold a direction as the finisher lands: W or stick up sends them up, S or stick down into the ground for a knockdown, A and D or left and right sideways. With nothing held they fly straight ahead. Space also means up, and C (or a swipe down on Heavy) down. Then press Shift once to chase. On arrival, light is two quick kicks and heavy is a spike into the ground. An instant chase into light is certain; the spike is a heavy, so it can be slipped or escaped.
 
 The one being tossed can get out after a third of a second: Shift to dash away, or F to stop and guard, which can slip the spike if timed. There is one toss per combo.
+
+### Other ways to finish
+
+- **Knockdown:** aim the finisher down. It does a little more damage, but there is no chase. They cannot be hit or escape until they stand, so meet them as they get up.
+- **Full light string:** land all five lights in a row to knock them down and take 15 extra stance.
+- **Juggle:** chase an upward toss and light gives up to four air hits instead of two.
 
 ### Stance
 

@@ -39,15 +39,23 @@ describe('strikes and counters', () => {
     expect(world.fighters[1].hp).toBe(RESOURCES.maxHp - MOVES.jab.damage);
   });
 
-  it('lands five lights without knocking the target away', () => {
+  it('knocks the target down with a full light string and takes stance', () => {
     const [me, target] = world.fighters;
-    run(110, () => (me.move === 'heelKick' ? {} : { lightPressed: true }));
+    let floored = false;
+    run(110, () => {
+      floored ||= target.floored && target.invulnerable;
+      return me.move === 'heelKick' ? {} : { lightPressed: true };
+    });
     expect(log.filter((e) => e.type === 'hit')).toHaveLength(5);
-    expect(saw('slam')).toBe(false);
-    expect(target.grounded).toBe(true);
+    expect(floored).toBe(true);
+    expect(me.chaseReady).toBe(false);
+    expect(me.stance).toBeGreaterThan(target.stance);
+    run(150);
+    expect(target.state).toBe('idle');
+    expect(target.floored).toBe(false);
   });
 
-  it.each([2, 3, 4, 5])('tosses the target with a heavy after %i lights', (lights) => {
+  it.each([2, 3, 4])('tosses the target with a heavy after %i lights', (lights) => {
     const [me, target] = world.fighters;
     const start = target.pos.z;
     run(200, () => (me.combo >= lights ? { heavyPressed: true } : log.some((e) => e.finisher) ? {} : { lightPressed: true }));
@@ -310,12 +318,10 @@ describe('aimed toss and chase', () => {
       return { x: at.x, z: at.z, peak, slammed };
     };
     const plain = land({});
-    const far = land({ moveZ: 1 });
-    const up = land({ moveZ: -1 });
+    const up = land({ moveZ: 1 });
     const left = land({ moveX: 1 });
     const right = land({ moveX: -1 });
-    const down = land({ descend: true });
-    expect(far.z).toBeGreaterThan(plain.z + 1);
+    const down = land({ moveZ: -1 });
     expect(up.peak).toBeGreaterThan(plain.peak + 1);
     expect(up.z).toBeLessThan(plain.z / 2);
     expect(left.x).toBeGreaterThan(2);
@@ -324,7 +330,21 @@ describe('aimed toss and chase', () => {
     expect(plain.slammed).toBe(false);
   });
 
-  it.each([{}, { moveZ: 1 }, { moveZ: -1 }, { moveX: 1 }, { descend: true }])('catches up and lands two quick hits, aim %j', (aim) => {
+  it('knocks down with no chase and no way out when aimed into the ground', () => {
+    const [me, target] = world.fighters;
+    let floored = false;
+    toss(200, { moveZ: -1 }, (_, t) => {
+      floored ||= target.floored;
+      return { dashPressed: t === 1, lightPressed: t > 20 && t < 32 };
+    }, () => ({ dashPressed: true }));
+    expect(floored).toBe(true);
+    expect(saw('chase')).toBe(false);
+    expect(saw('vanish')).toBe(false);
+    expect(me.chaseReady).toBe(false);
+    expect(target.floored).toBe(false);
+  });
+
+  it.each([{}, { moveZ: 1 }, { moveX: 1 }, { rise: true }])('catches up and lands two quick hits, aim %j', (aim) => {
     // The victim tries to escape on every frame.
     toss(150, aim, chaseThen({ lightPressed: true }), () => ({ dashPressed: true }));
     expect(saw('catch')).toBe(true);
@@ -332,13 +352,13 @@ describe('aimed toss and chase', () => {
   });
 
   it('spikes the target into the ground', () => {
-    toss(170, { moveZ: -1 }, chaseThen({ heavyPressed: true }));
+    toss(170, { moveZ: 1 }, chaseThen({ heavyPressed: true }));
     expect(log.some((e) => e.type === 'slam' && e.crater)).toBe(true);
     expect(world.fighters[1].hp).toBe(RESOURCES.maxHp - 3 - 3 - MOVES.finisher.damage - MOVES.spike.damage);
   });
 
   it('lets the target escape the spike', () => {
-    toss(170, { moveZ: -1 }, chaseThen({ heavyPressed: true }), () => ({ dashPressed: true }));
+    toss(170, { moveZ: 1 }, chaseThen({ heavyPressed: true }), () => ({ dashPressed: true }));
     expect(log.some((e) => e.crater)).toBe(false);
     expect(world.fighters[1].hp).toBe(RESOURCES.maxHp - 3 - 3 - MOVES.finisher.damage);
   });
