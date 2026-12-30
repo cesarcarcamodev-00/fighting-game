@@ -1,0 +1,134 @@
+import { CHASE, COMBO, HEAVIES, LINK, MOVES } from '../config/tuning';
+import { emptyIntent } from '../helpers/intent';
+import { flatDistance } from '../helpers/spatial';
+import type { Fighter } from './fighter';
+import type { Intent } from './types';
+
+export type AiMode = 'passive' | 'spar' | 'fight';
+
+/** Simple sparring opponent: approaches, strikes, guards and sometimes counters. */
+export class Ai {
+  mode: AiMode = 'spar';
+  private timer = 0;
+  private plan: 'approach' | 'circle' | 'attack' | 'guard' = 'approach';
+  private side = 1;
+  private seen = -1;
+
+  think(me: Fighter, foe: Fighter): Intent {
+    const intent = emptyIntent();
+    if (this.mode === 'passive' || me.state === 'ko' || foe.state === 'ko') return intent;
+    const skill = this.mode === 'fight' ? 1 : 0.45;
+    const gap = flatDistance(me.pos, foe.pos);
+    const dx = (foe.pos.x - me.pos.x) / (gap || 1);
+    const dz = (foe.pos.z - me.pos.z) / (gap || 1);
+    const height = foe.pos.y - me.pos.y;
+
+    this.react(intent, me, foe, gap, skill);
+
+    if (--this.timer <= 0) this.choose(gap, skill);
+
+    // Match the opponent's altitude.
+    if (height > 1.5) {
+      intent.rise = true;
+      intent.jumpPressed = me.grounded || !me.flying;
+    } else if (height < -1.5 && me.flying) intent.descend = true;
+
+    const move = (x: number, z: number) => {
+      intent.moveX = x;
+      intent.moveZ = z;
+    };
+    // Cash in a successful parry.
+    if (me.state === 'sidestep') {
+      this.plan = 'attack';
+      this.timer = 60;
+      intent.lightPressed = me.frame > 10;
+    }
+    // Thrown: the better the fighter, the sooner they look for a way out.
+    if (me.state === 'launched') {
+      if (me.frame > CHASE.escapeAt && Math.random() < 0.05 * skill) {
+        if (Math.random() < 0.5) intent.dashPressed = true;
+        else intent.guardPressed = intent.guardHeld = true;
+      }
+      return intent;
+    }
+    // Throwing: pick an aim for each toss, then usually go after them.
+    if (me.state === 'attack' && me.move === 'finisher' && !me.hasHit) {
+      const aim = me.serial % 4;
+      if (aim === 0) move(-dx, -dz);
+      else if (aim === 1) move(dx, dz);
+      else if (aim === 2) move(-dz, dx);
+      return intent;
+    }
+    // Linking another chase takes a press inside the window, so hold still until then.
+    if (me.linkWait || me.linkAge >= 0) {
+      intent.dashPressed = me.linkAge >= LINK.opensAt && Math.random() < 0.12 * skill;
+      return intent;
+    }
+    if (me.chaseReady) intent.dashPressed = Math.random() < 0.12 * skill;
+    if (me.pursuit > 0 && me.state === 'idle') {
+      const roll = Math.random();
+      intent.heavyPressed = roll < 0.12;
+      intent.lightPressed = roll > 0.75;
+      return intent;
+    }
+    if (me.state === 'attack' && me.move === 'airKnee') intent.lightPressed = me.connected;
+    if (this.plan === 'approach') {
+      move(dx, dz);
+      intent.moveY = Math.abs(height) > 0.5 ? Math.max(-3, Math.min(3, height / (gap || 1))) : 0;
+      if (gap > 12 && Math.random() < 0.04) intent.dashPressed = true;
+      intent.dashHeld = gap > 10;
+      if (gap < 2.2) this.timer = 0;
+    } else if (this.plan === 'circle') {
+      const pull = gap > 6 ? 0.5 : gap < 3 ? -0.5 : 0;
+      move(-dz * this.side + dx * pull, dx * this.side + dz * pull);
+    } else if (this.plan === 'attack') {
+      if (gap > 2.2) move(dx, dz);
+      else if (me.state === 'idle') {
+        if (Math.random() < 0.35) intent.heavyPressed = true;
+        else intent.lightPressed = true;
+      }
+      else if (me.state === 'attack' && me.connected && Math.random() < 0.05 + 0.25 * skill) {
+        // Mixes short strings with long ones, so the toss is not always on the third hit.
+        if (me.combo >= COMBO.finisherAt && Math.random() < 0.4) intent.heavyPressed = true;
+        else intent.lightPressed = true;
+      }
+    } else if (this.plan === 'guard') {
+      intent.guardHeld = true;
+    }
+
+    return intent;
+  }
+
+  private react(intent: Intent, me: Fighter, foe: Fighter, gap: number, skill: number) {
+    // One reaction roll per incoming attack, taken part-way through its wind-up.
+    if (foe.state !== 'attack' || gap > 3.5 || foe.serial === this.seen) return;
+    if (foe.frame < MOVES[foe.move].startup - 6) return;
+    this.seen = foe.serial;
+    const roll = Math.random();
+    // Guard does not stop a heavy: slip it, dash out, or take it.
+    if (HEAVIES.includes(foe.move)) {
+      // Harder to time while being hit than when seen coming.
+      const calm = me.state === 'hit' || me.state === 'launched' ? 0.5 : 1;
+      if (roll < 0.4 * skill * calm) intent.guardPressed = true;
+      else if (roll < 0.65 * skill * calm) intent.dashPressed = true;
+    } else if (roll < 0.2 * skill) intent.guardPressed = true;
+    else if (roll < 0.32 * skill) intent.dashPressed = true;
+    else if (roll < 0.75 * skill) {
+      this.plan = 'guard';
+      this.timer = 24;
+    }
+    if (intent.guardPressed) {
+      this.plan = 'guard';
+      this.timer = 18;
+    }
+  }
+
+  private choose(gap: number, skill: number) {
+    const roll = Math.random();
+    this.side = Math.random() < 0.5 ? -1 : 1;
+    this.timer = Math.floor((40 + Math.random() * 50) * (1.6 - skill * 0.6));
+    if (gap > 14) this.plan = 'approach';
+    else if (gap > 4) this.plan = roll < 0.7 ? 'approach' : 'circle';
+    else this.plan = roll < 0.35 + skill * 0.25 ? 'attack' : roll < 0.85 ? 'circle' : 'guard';
+  }
+}

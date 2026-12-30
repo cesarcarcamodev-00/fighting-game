@@ -1,0 +1,80 @@
+import type { Vector3 } from 'three';
+
+/** What a controller (keyboard or AI) asks a fighter to do on one frame. */
+export interface Intent {
+  /** World-space direction on the ground plane, length 0..1. */
+  moveX: number;
+  moveZ: number;
+  /** Climb that goes with the horizontal input (rise over run). Only used off the ground. */
+  moveY: number;
+  lockOn: boolean;
+  rise: boolean;
+  descend: boolean;
+  jumpPressed: boolean;
+  /** Leave flight and fall. */
+  dropPressed: boolean;
+  divePressed: boolean;
+  dashPressed: boolean;
+  dashHeld: boolean;
+  lightPressed: boolean;
+  heavyPressed: boolean;
+  guardPressed: boolean;
+  guardHeld: boolean;
+}
+
+export type FighterState =
+  | 'idle'
+  | 'dash'
+  | 'chase'
+  | 'boost'
+  | 'dive'
+  | 'attack'
+  | 'guard'
+  | 'blockstun'
+  | 'sidestep'
+  | 'stagger'
+  | 'vanish'
+  | 'hit'
+  | 'launched'
+  | 'down'
+  | 'getup'
+  | 'ko';
+
+export type EventType =
+  | 'swing'
+  | 'telegraph'
+  | 'hit'
+  | 'block'
+  | 'parry'
+  | 'vanish'
+  | 'break'
+  | 'clash'
+  | 'jump'
+  | 'takeoff'
+  | 'land'
+  | 'slam'
+  | 'chase'
+  | 'catch'
+  | 'dash'
+  | 'ko';
+
+export interface SimEvent {
+  type: EventType;
+  pos: Vector3;
+  /** Direction the force travels. */
+  dir: Vector3;
+  /** 0..1, scales effects. */
+  power: number;
+  /** Fighter on the receiving end, or the one acting for self events. */
+  who: number;
+  counter?: boolean;
+  finisher?: boolean;
+  /** A slam hard enough to crack the ground. */
+  crater?: boolean;
+  /** Went straight through a guard. */
+  pierced?: boolean;
+  /** A vanish out of the middle of a combo. */
+  escape?: boolean;
+  /** How many chases have been linked so far. */
+  loops?: number;
+}

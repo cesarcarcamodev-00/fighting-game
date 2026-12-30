@@ -1,0 +1,674 @@
+import { Vector3 } from 'three';
+import { ARENA, CHASE, COMBO, COUNTER, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, SIDESTEP, STANCE, type MoveId } from '../config/tuning';
+import { linkOpen, linkWindow } from '../helpers/link';
+import { clamp, damp, easeSine, lerp, lerpAngle, wrapAngle, yawOf } from '../helpers/math';
+import { centerOf, flatDistance, forwardOf, turnToward, wishOf } from '../helpers/spatial';
+import type { FighterState, Intent, SimEvent } from './types';
+
+/** How long an early press is remembered, so inputs never feel dropped. */
+const BUFFER = 9;
+
+export interface FighterHost {
+  emit(event: SimEvent): void;
+}
+
+export class Fighter {
+  pos = new Vector3();
+  prevPos = new Vector3();
+  vel = new Vector3();
+  yaw = 0;
+  state: FighterState = 'idle';
+  frame = 0;
+  duration = 0;
+  move: MoveId = 'jab';
+  hasHit = false;
+  connected = false;
+  grounded = true;
+  flying = false;
+  hp = RESOURCES.maxHp;
+  stance = STANCE.start;
+  /** Stance ran out: open, and unable to escape, until free again. */
+  broken = false;
+  /** Bumped on every state change so animation can restart its blend. */
+  serial = 0;
+  guardAge = 999;
+  guardGap = 999;
+  parryReady = false;
+  airFrames = 0;
+  private lightBuffer = 0;
+  private heavyBuffer = 0;
+  private dashBuffer = 0;
+  private jumpBuffer = 0;
+  /** Still climbing from a jump whose height the button can cut short. */
+  private jumpRising = false;
+  private dashGap = 999;
+  /** A fresh dash, not one from a mashed string, can turn into a vanish. */
+  vanishReady = false;
+  /** Approach speed carried into an attack. */
+  private carry = 0;
+  /** Winding up a heavy the opponent is free to parry. */
+  telegraph = false;
+  /** Hits landed in a row while the opponent could not act. */
+  combo = 0;
+  /** Hit the ground since being launched. */
+  bounced = false;
+  /** Frame of a launch from which its victim can dash or guard out. */
+  escapeAt: number = CHASE.escapeAt;
+  /** Frames since a dash was pressed while caught in a combo. */
+  escapeAge = 999;
+  private escapeGap = 999;
+  escapeReady = false;
+  /** Frames since a blow that can be linked into another chase, or -1. */
+  linkAge = -1;
+  /** Waiting for a spiked body to hit the ground before the link opens. */
+  linkWait = false;
+  /** Chases linked in this combo. */
+  loops = 0;
+  private rebound = 0;
+  /** Frames left hanging in the air after being caught. */
+  private hang = 0;
+  /** Thrown by a finisher and not yet recovered, so it cannot happen twice in one combo. */
+  tossed = false;
+  /** Hit by the last blow of a chase: nothing more connects until they recover. */
+  spared = false;
+  /** Landed a toss and may still give chase, once. */
+  chaseReady = false;
+  /** Frames left to start a follow-up after catching up. */
+  pursuit = 0;
+  /** Climb minus sink held, for aiming a toss. */
+  lift = 0;
+  readonly orbit = { side: 1, angle: 0, arc: 0, radius: 0, height: 0 };
+  /** Direction held on the ground plane, for moves that pick a side. */
+  readonly wish = new Vector3();
+  readonly dashDir = new Vector3();
+  readonly dashFrom = new Vector3();
+
+  constructor(readonly index: number, readonly host: FighterHost) {}
+
+  reset(x: number, z: number, yaw: number) {
+    this.pos.set(x, 0, z);
+    this.prevPos.copy(this.pos);
+    this.vel.set(0, 0, 0);
+    this.yaw = yaw;
+    this.hp = RESOURCES.maxHp;
+    this.stance = STANCE.start;
+    this.broken = false;
+    this.dropLinks();
+    this.grounded = true;
+    this.flying = false;
+    this.airFrames = 0;
+    this.lightBuffer = this.heavyBuffer = this.dashBuffer = this.jumpBuffer = 0;
+    this.jumpRising = false;
+    this.dashGap = 999;
+    this.guardAge = this.guardGap = this.escapeAge = this.escapeGap = 999;
+    this.parryReady = this.escapeReady = false;
+    this.combo = 0;
+    this.tossed = this.spared = this.chaseReady = false;
+    this.pursuit = this.hang = 0;
+    this.setState('idle');
+  }
+
+  setState(state: FighterState, duration = 0) {
+    this.state = state;
+    this.frame = 0;
+    this.duration = duration;
+    this.serial++;
+  }
+
+  get invulnerable() {
+    return this.spared || ['vanish', 'sidestep', 'down', 'getup', 'ko'].includes(this.state);
+  }
+
+  gainStance(amount: number) {
+    if (this.broken) return;
+    this.stance = Math.min(RESOURCES.maxStance, this.stance + amount);
+  }
+
+  /** Takes stance away. True if that emptied the bar, which stays empty until the fighter is free. */
+  drainStance(amount: number) {
+    if (this.broken) return false;
+    this.stance -= amount;
+    if (this.stance > 0) return false;
+    this.stance = 0;
+    this.broken = true;
+    return true;
+  }
+
+  recoverStance() {
+    if (!this.broken) return;
+    this.broken = false;
+    this.stance = STANCE.restored;
+  }
+
+  dropLinks() {
+    this.linkAge = -1;
+    this.linkWait = false;
+    this.loops = 0;
+  }
+
+  /** A press inside the window earns another chase; one outside it loses the chance. */
+  private tryLink() {
+    this.linkWait = false;
+    if (this.linkAge < 0) return;
+    if (linkOpen(this.linkAge, this.loops) && this.stance > LINK.cost) {
+      this.stance -= LINK.cost;
+      this.loops++;
+      this.chaseReady = true;
+    }
+    this.linkAge = -1;
+  }
+
+  /** In the wind-up of something, so a hit now counts as a counter. */
+  get exposed() {
+    return this.state === 'attack' && this.frame < MOVES[this.move].startup;
+  }
+
+  /** Records presses even during hitstop, so buffering works through impacts. */
+  readInput(intent: Intent) {
+    this.wish.set(intent.moveX, 0, intent.moveZ);
+    this.lift = (intent.rise ? 1 : 0) - (intent.descend ? 1 : 0);
+    if (intent.lightPressed) this.lightBuffer = BUFFER;
+    if (intent.heavyPressed) this.heavyBuffer = BUFFER;
+    if (intent.dashPressed) {
+      this.dashBuffer = BUFFER;
+      this.tryLink();
+      if (this.state === 'hit' || this.state === 'launched') {
+        // One deliberate press, not mashing, slips out of a combo.
+        this.escapeReady = this.escapeGap > ESCAPE.lockout;
+        this.escapeAge = 0;
+        this.escapeGap = 0;
+      }
+    }
+    if (intent.jumpPressed) this.jumpBuffer = BUFFER;
+    if (intent.guardPressed) {
+      // Mashing guard does not earn a parry window.
+      this.parryReady = this.guardGap > COUNTER.parryLockout;
+      this.guardAge = 0;
+      this.guardGap = 0;
+    }
+  }
+
+  update(intent: Intent, foe: Fighter) {
+    this.prevPos.copy(this.pos);
+    this.frame++;
+    this.guardAge++;
+    this.guardGap++;
+    this.dashGap++;
+    this.pursuit--;
+    this.escapeAge++;
+    this.escapeGap++;
+    if (this.linkAge >= 0 && ++this.linkAge >= LINK.opensAt + linkWindow(this.loops)) this.linkAge = -1;
+    if (this.state !== 'ko') this.gainStance(STANCE.regen);
+
+    switch (this.state) {
+      case 'idle':
+        this.updateFree(intent, foe);
+        break;
+      case 'dash':
+        this.updateDash(intent, foe);
+        break;
+      case 'chase':
+        this.updateChase(foe);
+        break;
+      case 'boost':
+        this.updateBoost(intent, foe);
+        break;
+      case 'dive':
+        this.updateDive(intent, foe);
+        break;
+      case 'attack':
+        this.updateAttack(intent, foe);
+        break;
+      case 'guard':
+        this.updateGuard(intent, foe);
+        break;
+      case 'sidestep':
+        this.updateSidestep(foe);
+        break;
+      case 'launched':
+        this.updateLaunched(intent, foe);
+        break;
+      case 'down':
+        this.brake(8);
+        if (this.frame >= this.duration) this.setState('getup', 20);
+        break;
+      case 'getup':
+      case 'blockstun':
+      case 'stagger':
+      case 'hit':
+      case 'vanish':
+        this.brake(this.state === 'hit' ? 5 : 7);
+        this.endAfter();
+        break;
+      case 'ko':
+        this.brake(3);
+        break;
+    }
+
+    this.integrate();
+  }
+
+  private endAfter() {
+    if (this.frame >= this.duration) this.setState('idle');
+  }
+
+  private updateFree(intent: Intent, foe: Fighter) {
+    const moving = Math.hypot(intent.moveX, intent.moveZ) > 0.1;
+    if (this.tryJump(intent)) return;
+    this.locomote(intent, this.flying ? MOVE.flySpeed : this.grounded ? MOVE.runSpeed : MOVE.airSpeed);
+
+    if (intent.lockOn) this.faceFoe(foe, 0.25);
+    else if (moving) this.yaw = lerpAngle(this.yaw, yawOf(intent.moveX, intent.moveZ), 0.25);
+
+    if (this.tryDash(intent, foe)) return;
+    if (this.tryAttack(foe)) return;
+    if (!this.grounded && intent.dropPressed) this.flying = false;
+    if (!this.grounded && (intent.divePressed || (!this.flying && intent.descend && this.airFrames > 6))) {
+      this.setState('dive');
+      this.host.emit({ type: 'dash', pos: centerOf(this.pos), dir: new Vector3(0, -1, 0), power: 0.6, who: this.index });
+    } else if (intent.guardHeld) this.setState('guard');
+  }
+
+  /**
+   * On the ground, jump. In the air, take off into flight. A jump out of a run-up
+   * becomes a long leap. `keepState` lets a guard hop without dropping.
+   */
+  private tryJump(intent: Intent, keepState = false) {
+    if (this.jumpBuffer <= 0) return false;
+    this.jumpBuffer = 0;
+    const dir = new Vector3(0, 1, 0);
+    if (this.grounded) {
+      const speed = Math.hypot(this.vel.x, this.vel.z);
+      const leap = this.state === 'dash' || this.state === 'boost';
+      if (speed > MOVE.leapCarry) {
+        this.vel.x *= MOVE.leapCarry / speed;
+        this.vel.z *= MOVE.leapCarry / speed;
+      }
+      this.vel.y = leap ? MOVE.leapSpeed : MOVE.jumpSpeed;
+      this.grounded = false;
+      this.flying = false;
+      this.jumpRising = true;
+      this.host.emit({ type: 'jump', pos: this.pos.clone(), dir, power: leap ? 0.8 : 0.4, who: this.index });
+    } else {
+      if (!this.flying) this.host.emit({ type: 'takeoff', pos: centerOf(this.pos), dir, power: 0.5, who: this.index });
+      this.flying = true;
+      this.jumpRising = false;
+      this.vel.y = Math.max(this.vel.y, MOVE.takeoffSpeed);
+      // Shift still held from the run-up: go straight into the boost.
+      if (!keepState && intent.dashHeld) {
+        this.setState('boost');
+        return true;
+      }
+    }
+    if (!keepState && this.state !== 'idle') this.setState('idle');
+    return true;
+  }
+
+  /** Running, air control and flight, shared by every state that allows movement. */
+  private locomote(intent: Intent, speed: number) {
+    if (this.state !== 'idle') this.tryJump(intent, true);
+    if (this.flying) {
+      const wish = wishOf(intent);
+      this.steer(wish.x, wish.z, speed, MOVE.flyAccel);
+      this.vel.y = damp(this.vel.y, wish.y * speed, MOVE.flyAccel, DT);
+      return;
+    }
+    this.steer(intent.moveX, intent.moveZ, speed, this.grounded ? MOVE.groundAccel : MOVE.airAccel);
+    if (this.jumpRising && this.airFrames > 4) {
+      if (this.vel.y <= 0) this.jumpRising = false;
+      else if (!intent.rise) {
+        this.vel.y *= MOVE.jumpCut;
+        this.jumpRising = false;
+      }
+    }
+  }
+
+  private steer(x: number, z: number, speed: number, accel: number) {
+    // Already moving faster in the wished direction: let the momentum run out slowly.
+    const along = this.vel.x * x + this.vel.z * z;
+    const carrying = along > 0 && Math.hypot(this.vel.x, this.vel.z) > speed * 1.05;
+    const rate = carrying ? accel * MOVE.glide : accel;
+    this.vel.x = damp(this.vel.x, x * speed, rate, DT);
+    this.vel.z = damp(this.vel.z, z * speed, rate, DT);
+  }
+
+  private brake(rate: number) {
+    this.steer(0, 0, 0, this.grounded ? rate : rate * 0.4);
+    if (this.flying) this.vel.y = damp(this.vel.y, 0, rate, DT);
+  }
+
+  private faceFoe(foe: Fighter, t: number) {
+    if (flatDistance(this.pos, foe.pos) > 0.3) {
+      this.yaw = lerpAngle(this.yaw, yawOf(foe.pos.x - this.pos.x, foe.pos.z - this.pos.z), t);
+    }
+  }
+
+  private startChase(foe: Fighter) {
+    this.dashBuffer = 0;
+    this.chaseReady = false;
+    // Linked again: the victim is back in play, and has a fresh chance to get out.
+    if (this.loops > 0) {
+      foe.spared = false;
+      foe.recoverStance();
+    }
+    this.grounded = false;
+    this.flying = true;
+    this.jumpRising = false;
+    const frames = Math.round((this.pos.distanceTo(foe.pos) / CHASE.speed) * FPS);
+    this.setState('chase', clamp(frames, CHASE.minFrames, CHASE.maxFrames));
+    this.host.emit({ type: 'chase', pos: centerOf(this.pos), dir: foe.vel.clone().normalize(), power: 1, who: this.index, loops: this.loops });
+  }
+
+  /** Homes in on a tossed opponent and stops them in the air. If they escape first, it is lost. */
+  private updateChase(foe: Fighter) {
+    if (foe.state !== 'launched') {
+      this.vel.multiplyScalar(0.35);
+      this.setState('idle');
+      return;
+    }
+    const left = Math.max(1, this.duration - this.frame + 1);
+    const side = new Vector3(this.pos.x - foe.pos.x, 0, this.pos.z - foe.pos.z);
+    if (side.length() < 0.5) side.copy(forwardOf(this.yaw)).negate();
+    const target = foe.pos.clone().addScaledVector(foe.vel, left * DT).addScaledVector(side.normalize(), CHASE.distance);
+    target.y = Math.max(target.y, 0.3);
+    this.vel.subVectors(target, this.pos).divideScalar(left * DT);
+    this.faceFoe(foe, 0.6);
+    if (this.frame < this.duration) return;
+    foe.catchInAir();
+    if (this.loops > 0) foe.escapeAt = foe.frame + LINK.escapeAfter;
+    this.vel.copy(foe.vel);
+    this.pursuit = CHASE.hang;
+    this.faceFoe(foe, 1);
+    this.host.emit({ type: 'catch', pos: centerOf(this.pos), dir: forwardOf(this.yaw), power: 0.5, who: this.index });
+    if (!this.tryAttack(foe)) this.setState('idle');
+  }
+
+  private catchInAir() {
+    this.hang = CHASE.hang;
+    this.vel.multiplyScalar(0.12).setY(1);
+  }
+
+  private tryDash(intent: Intent, foe: Fighter) {
+    if (this.dashBuffer <= 0) return false;
+    if (this.chaseReady && foe.state === 'launched') {
+      this.startChase(foe);
+      return true;
+    }
+    this.dashBuffer = 0;
+    wishOf(intent, this.dashDir);
+    // With no direction held, a dash closes on the opponent, or dodges back from a blow on its way.
+    if (this.dashDir.lengthSq() < 0.01) {
+      this.dashDir.subVectors(foe.pos, this.pos);
+      if (foe.exposed && this.dashDir.length() < MOVE.dodgeRange) this.dashDir.negate().setY(0);
+    }
+    // From the ground, only a clear upward aim leaves it.
+    if (this.grounded && this.dashDir.y < 0.35) this.dashDir.y = 0;
+    if (this.dashDir.lengthSq() < 0.01) this.dashDir.copy(forwardOf(this.yaw));
+    this.dashDir.normalize();
+    if (this.dashDir.y > 0.2) this.grounded = false;
+    this.dashFrom.copy(this.pos);
+    this.vanishReady = this.dashGap > COUNTER.vanishLockout;
+    this.dashGap = 0;
+    this.jumpRising = false;
+    this.setState('dash', MOVE.dashFrames);
+    this.host.emit({ type: 'dash', pos: centerOf(this.pos), dir: this.dashDir.clone(), power: 0.4, who: this.index });
+    return true;
+  }
+
+  private updateDash(intent: Intent, foe: Fighter) {
+    const t = this.frame / this.duration;
+    this.vel.copy(this.dashDir).multiplyScalar(MOVE.dashSpeed * (1 - t * t * 0.5));
+    if (intent.lockOn) this.faceFoe(foe, 0.3);
+    else if (Math.hypot(this.dashDir.x, this.dashDir.z) > 0.2) {
+      this.yaw = lerpAngle(this.yaw, yawOf(this.dashDir.x, this.dashDir.z), 0.3);
+    }
+    // Everything cancels the back half of a dash, another dash included.
+    if (this.frame >= MOVE.dashChainAt && (this.tryDash(intent, foe) || this.tryAttack(foe))) return;
+    if (this.frame > 3 && this.tryJump(intent)) return;
+    if (this.frame < this.duration) return;
+    if (intent.dashHeld && wishOf(intent).lengthSq() > 0.01) this.setState('boost');
+    else {
+      this.vel.multiplyScalar(0.6);
+      this.setState('idle');
+    }
+  }
+
+  /** Sprint on the ground, high-speed flight in the air: speed builds and the course bends. */
+  private updateBoost(intent: Intent, foe: Fighter) {
+    if (!this.grounded) this.flying = true;
+    else if (this.tryJump(intent)) return;
+
+    const wish = wishOf(intent);
+    if (this.grounded) wish.y = 0;
+    const moving = wish.lengthSq() > 0.01;
+    if (moving) {
+      wish.normalize();
+      const speed = this.vel.length();
+      const top = this.grounded ? MOVE.sprintSpeed : MOVE.boostSpeed;
+      const next = speed < top ? Math.min(top, speed + MOVE.boostRamp * DT) : damp(speed, top, 4, DT);
+      const course = speed > 1 ? this.vel.clone().divideScalar(speed) : wish.clone();
+      this.vel.copy(turnToward(course, wish, MOVE.boostTurn * DT)).multiplyScalar(next);
+      if (this.grounded) this.vel.y = 0;
+    }
+    if (Math.hypot(this.vel.x, this.vel.z) > 4) this.yaw = lerpAngle(this.yaw, yawOf(this.vel.x, this.vel.z), 0.25);
+
+    if (this.tryDash(intent, foe) || this.tryAttack(foe)) return;
+    // Pull up in striking range instead of flying through a locked target.
+    const toFoe = foe.pos.clone().sub(this.pos);
+    if (intent.lockOn && toFoe.length() < 2.6 && this.vel.dot(toFoe) > 0) {
+      this.vel.multiplyScalar(0.25);
+      this.setState('idle');
+    } else if (intent.guardHeld) this.setState('guard');
+    else if (!intent.dashHeld || !moving) this.setState('idle');
+  }
+
+  /** Meteor drop: straight down, steerable, cancellable into anything. */
+  private updateDive(intent: Intent, foe: Fighter) {
+    this.flying = false;
+    this.steer(intent.moveX, intent.moveZ, MOVE.diveSteer, MOVE.airAccel);
+    this.vel.y = damp(this.vel.y, -MOVE.diveSpeed, 9, DT);
+    if (intent.lockOn) this.faceFoe(foe, 0.25);
+    if (this.tryJump(intent) || this.tryDash(intent, foe) || this.tryAttack(foe)) return;
+    if (intent.guardHeld) this.setState('guard');
+  }
+
+  private tryAttack(foe: Fighter) {
+    if (this.pursuit > 0 && foe.tossed && (this.heavyBuffer > 0 || this.lightBuffer > 0)) {
+      this.pursuit = 0;
+      this.startAttack(this.heavyBuffer > 0 ? 'spike' : 'airKnee', foe);
+      return true;
+    }
+    if (this.heavyBuffer > 0) {
+      this.startAttack(this.combo >= COMBO.finisherAt && !foe.tossed ? 'finisher' : 'heavy', foe);
+      return true;
+    }
+    if (this.lightBuffer > 0) {
+      // Picks the string up where it left off, so a dash mid-combo does not reset it.
+      this.startAttack(LIGHTS[this.combo % LIGHTS.length], foe);
+      return true;
+    }
+    return false;
+  }
+
+  startAttack(move: MoveId, foe: Fighter) {
+    const spec = MOVES[move];
+    this.move = move;
+    this.lightBuffer = this.heavyBuffer = 0;
+    this.hasHit = false;
+    this.connected = false;
+    this.setState('attack', spec.startup + spec.active + spec.recovery);
+    if (flatDistance(this.pos, foe.pos) < 9) this.faceFoe(foe, 1);
+    this.carry = clamp(this.vel.dot(forwardOf(this.yaw)), 0, 24);
+    this.telegraph = HEAVIES.includes(move);
+    if (this.telegraph) this.host.emit({ type: 'telegraph', pos: centerOf(this.pos), dir: forwardOf(this.yaw), power: 0.3, who: this.index });
+    if (this.telegraph) foe.holdFor(spec.startup + 2);
+    this.host.emit({
+      type: 'swing',
+      pos: centerOf(this.pos),
+      dir: forwardOf(this.yaw),
+      power: move === 'finisher' || move === 'spike' ? 1 : move === 'heavy' ? 0.7 : 0.3,
+      who: this.index,
+    });
+  }
+
+  private updateAttack(intent: Intent, foe: Fighter) {
+    const spec = MOVES[this.move];
+    const gap = flatDistance(this.pos, foe.pos);
+    const rise = foe.pos.y - this.pos.y;
+    const homing = gap < 9 && Math.abs(rise) < 4;
+
+    if (this.frame <= spec.startup) {
+      if (homing) this.faceFoe(foe, 0.25);
+      const step = homing && gap < spec.range * 0.6 ? 0 : Math.max(spec.lunge, this.carry);
+      const forward = forwardOf(this.yaw);
+      this.steer(forward.x, forward.z, step, 18);
+      if (!this.grounded) this.vel.y = homing ? clamp(rise * 8, -12, 12) : damp(this.vel.y, 0, 12, DT);
+    } else {
+      this.brake(10);
+      if (!this.grounded) this.vel.y = damp(this.vel.y, 0, 10, DT);
+    }
+
+    const contactDone = this.frame >= spec.startup + spec.active;
+    if (this.connected) {
+      // Only a connected attack can be cancelled; a whiff is punishable.
+      // Space aims a finisher upward, so it does not jump out of one.
+      if (this.tryDash(intent, foe) || (this.move !== 'finisher' && this.tryJump(intent))) return;
+    }
+    const next = LIGHTS.indexOf(this.move as (typeof LIGHTS)[number]) + 1;
+    if (contactDone && this.heavyBuffer > 0 && next > 0) {
+      this.tryAttack(foe);
+      return;
+    }
+    if (contactDone && this.connected && this.lightBuffer > 0 && this.move === 'airKnee') {
+      this.startAttack('airKick', foe);
+      return;
+    }
+    if (contactDone && this.lightBuffer > 0 && next > 0 && next < LIGHTS.length) {
+      this.startAttack(LIGHTS[next], foe);
+      return;
+    }
+    this.endAfter();
+  }
+
+  private updateGuard(intent: Intent, foe: Fighter) {
+    this.faceFoe(foe, 0.35);
+    this.locomote(intent, MOVE.guardSpeed);
+    if (this.tryDash(intent, foe)) return;
+    if (!intent.guardHeld && this.frame > 6) this.setState('idle');
+  }
+
+  /** Begins the slip around `foe`. `side` is +1 or -1, the way round. */
+  sidestep(foe: Fighter, side: number) {
+    this.orbit.side = side;
+    this.orbit.angle = yawOf(this.pos.x - foe.pos.x, this.pos.z - foe.pos.z);
+    // Aim at the attacker's flank, however far round this fighter already was.
+    const arc = wrapAngle(foe.yaw + side * SIDESTEP.flank - this.orbit.angle) * side;
+    this.orbit.arc = clamp(arc < 0 ? arc + Math.PI * 2 : arc, SIDESTEP.minArc, SIDESTEP.maxArc);
+    this.orbit.radius = flatDistance(this.pos, foe.pos);
+    this.orbit.height = this.pos.y;
+    this.setState('sidestep', SIDESTEP.frames);
+  }
+
+  /** Follows an arc round the opponent, always facing them. Real travel, never a teleport. */
+  private updateSidestep(foe: Fighter) {
+    const t = easeSine(Math.min(1, this.frame / SIDESTEP.frames));
+    const angle = this.orbit.angle + this.orbit.side * this.orbit.arc * t;
+    // Swings a little wide in the middle to clear the opponent's body.
+    const radius = lerp(this.orbit.radius, SIDESTEP.distance, t) + Math.sin(t * Math.PI) * 0.45;
+    const target = new Vector3(foe.pos.x + Math.sin(angle) * radius, lerp(this.orbit.height, foe.pos.y, t), foe.pos.z + Math.cos(angle) * radius);
+    this.vel.subVectors(target, this.pos).divideScalar(DT);
+    this.faceFoe(foe, 0.6);
+    if (this.frame < SIDESTEP.cancelAt) return;
+    const attacking = this.tryAttack(foe);
+    if (attacking || this.frame >= this.duration) {
+      this.vel.set(0, 0, 0);
+      if (!attacking) this.setState('idle');
+    }
+  }
+
+  private updateLaunched(intent: Intent, foe: Fighter) {
+    if (this.hang > 0) this.hang--;
+    else if (!this.grounded) this.vel.y -= MOVE.gravity * 0.5 * DT;
+    this.vel.x *= 0.982;
+    this.vel.z *= 0.982;
+    // Air recovery before the ground arrives: dash away, or stop dead and guard.
+    const free = this.frame > this.escapeAt && !this.grounded && !this.broken;
+    if (free && this.dashBuffer > 0) {
+      this.flying = true;
+      this.tryDash(intent, foe);
+    } else if (free && this.guardAge <= 1) {
+      this.flying = true;
+      this.vel.multiplyScalar(0.2);
+      this.setState('guard');
+    } else if (this.frame >= this.duration && this.pos.y > 4) {
+      this.flying = true;
+      this.setState('idle');
+    } else if (this.grounded && this.frame > 10) {
+      this.setState('down', 26);
+    }
+  }
+
+  /** Keeps a stunned fighter in place for a blow on its way, if they were nearly held long enough already. */
+  holdFor(frames: number) {
+    const short = frames - (this.duration - this.frame);
+    if (this.state === 'hit' && short > 0 && short <= COMBO.heavyHold) this.duration += short;
+  }
+
+  launch(velocity: Vector3, duration: number, rebound: number) {
+    this.escapeAt = CHASE.escapeAt;
+    this.rebound = rebound;
+    this.hang = 0;
+    this.vel.copy(velocity);
+    this.grounded = false;
+    this.flying = false;
+    this.bounced = false;
+    this.setState('launched', duration);
+  }
+
+  private integrate() {
+    const held = ['dash', 'chase', 'attack', 'dive', 'sidestep', 'launched'].includes(this.state);
+    if (!this.grounded && !this.flying && !held) {
+      this.vel.y -= MOVE.gravity * (Math.abs(this.vel.y) < 3 ? MOVE.hangScale : 1) * DT;
+    }
+    this.pos.addScaledVector(this.vel, DT);
+
+    if (this.pos.y <= 0) {
+      this.pos.y = 0;
+      if (!this.grounded) this.touchDown();
+    } else if (this.pos.y > 0.02) {
+      this.grounded = false;
+    }
+    this.airFrames = this.grounded ? 0 : this.airFrames + 1;
+    this.pos.y = Math.min(this.pos.y, ARENA.ceiling);
+
+    const out = Math.hypot(this.pos.x, this.pos.z);
+    if (out > ARENA.radius) {
+      this.pos.x *= ARENA.radius / out;
+      this.pos.z *= ARENA.radius / out;
+    }
+
+    this.lightBuffer--;
+    this.heavyBuffer--;
+    this.dashBuffer--;
+    this.jumpBuffer--;
+  }
+
+  private touchDown() {
+    const impact = -this.vel.y;
+    const pos = this.pos.clone();
+    const dir = new Vector3(0, 1, 0);
+    if (this.state === 'launched' && impact > 5 && !this.bounced) {
+      this.bounced = true;
+      this.vel.set(this.vel.x * 0.6, impact * this.rebound, this.vel.z * 0.6);
+      this.host.emit({ type: 'slam', pos, dir, power: clamp(impact / 14, 0.4, 1), who: this.index, crater: impact > 30 });
+      return;
+    }
+    const dived = this.state === 'dive';
+    this.grounded = true;
+    this.flying = false;
+    this.jumpRising = false;
+    this.vel.y = 0;
+    if (dived) this.setState('idle');
+    if (impact > 4) this.host.emit({ type: 'land', pos, dir, power: dived ? 1 : clamp(impact / 26, 0.1, 0.7), who: this.index });
+  }
+}

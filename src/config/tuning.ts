@@ -1,0 +1,206 @@
+// All feel numbers live here. Times are in frames at 60 fps, distances in metres.
+
+export const FPS = 60;
+export const DT = 1 / FPS;
+
+export const ARENA = { radius: 70, ceiling: 45 };
+
+export const MOVE = {
+  runSpeed: 10.5,
+  airSpeed: 11,
+  flySpeed: 16,
+  guardSpeed: 3,
+  groundAccel: 15,
+  airAccel: 5,
+  flyAccel: 6,
+  /** Share of the normal braking applied when already faster than the wished speed, so momentum carries. */
+  glide: 0.25,
+
+  jumpSpeed: 13,
+  /** Jump out of a dash or sprint: higher, and keeps the run-up. */
+  leapSpeed: 16,
+  leapCarry: 25,
+  /** Releasing jump early keeps this much of the rise. */
+  jumpCut: 0.55,
+  gravity: 32,
+  /** Lighter gravity around the top of a jump. */
+  hangScale: 0.55,
+  takeoffSpeed: 12,
+
+  dashFrames: 15,
+  dashSpeed: 34,
+  dashChainAt: 8,
+  /** Within this distance of an attack winding up, a dash with no direction hops back instead of closing in. */
+  dodgeRange: 7,
+
+  sprintSpeed: 21,
+  boostSpeed: 34,
+  boostRamp: 45,
+  /** Radians per second a boost can bend its course. */
+  boostTurn: 5.5,
+
+  diveSpeed: 42,
+  diveSteer: 16,
+};
+
+export const COUNTER = {
+  /** Frames before a heavy lands in which a guard press slips it. */
+  parryWindow: 9,
+  parryLockout: 24,
+  vanishWindow: 11,
+  /** Chained dashes closer together than this cannot vanish. */
+  vanishLockout: 30,
+  counterHitScale: 1.35,
+};
+
+export const RESOURCES = {
+  maxHp: 200,
+  maxStance: 100,
+};
+
+/** How loud the visual effects are, 1 being full. Gameplay cues are not affected. */
+export const EFFECTS = {
+  /** Number of sparks and dust puffs. */
+  amount: 0.4,
+  /** Size of rings, flashes, dust and trails. */
+  size: 0.6,
+  /** Brightness of everything that glows. */
+  light: 0.5,
+};
+
+/** The bar both fighters fight over. Movement is free; only fighting spends or earns it. */
+export const STANCE = {
+  start: 70,
+  /** Per frame: about 3 a second. Heavies are the real way to win it back. */
+  regen: 0.05,
+  /** Taken from the target and given to the attacker by a landed blow. */
+  steal: { heavy: 12, finisher: 15, spike: 20 } as Partial<Record<MoveId, number>>,
+  /** Lost by blocking a light. Heavies go straight through a guard. */
+  block: 3,
+  slipGain: 20,
+  slipDrain: 15,
+  vanish: 15,
+  escape: 30,
+  /** Frames the attacker is thrown off by each: a vanish earns a punish, an escape only a reset. */
+  vanishOpening: 22,
+  escapeOpening: 13,
+  /** Frames left wide open when the bar is empty, and what it returns to on recovering. */
+  breakFrames: 62,
+  restored: 40,
+};
+
+/** Dashing out of a combo: one press just before the next blow lands. */
+export const ESCAPE = {
+  window: 6,
+  /** Presses closer together than this do not count. */
+  lockout: 24,
+};
+
+/** Chasing again after an air kick or a spike, on a window that shrinks every time. */
+export const LINK = {
+  /** Frames after the kick lands, or after the spiked body hits the ground. */
+  opensAt: 12,
+  windows: [8, 6, 4, 3],
+  cost: 10,
+  damage: 0.75,
+  minDamage: 0.3,
+  /** Frames after being caught again before the victim can dash or guard out. */
+  escapeAfter: 8,
+};
+
+export const LIGHTS = ['jab', 'cross', 'roundhouse', 'gutKick', 'heelKick'] as const;
+/** Follow-ups available only after chasing down a tossed opponent. */
+export const AIR_MOVES = ['airKnee', 'airKick', 'spike'] as const;
+/** Blows that land with full weight, and those that sink into the body. */
+export const HEAVIES: readonly string[] = ['heavy', 'finisher', 'spike'];
+export const BODY_BLOWS: readonly string[] = ['roundhouse', 'gutKick', 'airKnee', 'airKick'];
+export type MoveId = (typeof LIGHTS)[number] | (typeof AIR_MOVES)[number] | 'heavy' | 'finisher';
+
+export interface MoveSpec {
+  startup: number;
+  active: number;
+  recovery: number;
+  damage: number;
+  range: number;
+  /** Speed of the step-in during startup. */
+  lunge: number;
+  push: number;
+  hitstop: number;
+  stun: number;
+}
+
+/** Every heavy takes this long to land, wherever it comes from, so there is one timing to learn. */
+const HEAVY_STARTUP = 22;
+
+export const MOVES: Record<MoveId, MoveSpec> = {
+  jab: { startup: 7, active: 3, recovery: 13, damage: 3, range: 2.0, lunge: 10, push: 4, hitstop: 5, stun: 22 },
+  cross: { startup: 7, active: 3, recovery: 14, damage: 3, range: 2.0, lunge: 10, push: 4, hitstop: 5, stun: 23 },
+  roundhouse: { startup: 8, active: 3, recovery: 15, damage: 4, range: 2.0, lunge: 11, push: 4, hitstop: 6, stun: 24 },
+  gutKick: { startup: 8, active: 3, recovery: 16, damage: 4, range: 2.0, lunge: 11, push: 4, hitstop: 6, stun: 26 },
+  heelKick: { startup: 11, active: 3, recovery: 20, damage: 5, range: 2.1, lunge: 11, push: 4, hitstop: 8, stun: 27 },
+  heavy: { startup: HEAVY_STARTUP, active: 4, recovery: 24, damage: 9, range: 2.2, lunge: 13, push: 6, hitstop: 11, stun: 28 },
+  finisher: { startup: HEAVY_STARTUP, active: 4, recovery: 26, damage: 14, range: 2.4, lunge: 16, push: 26, hitstop: 16, stun: 60 },
+  // Quick enough to be certain after an instant chase; the spike is not, so it can be escaped.
+  airKnee: { startup: 6, active: 3, recovery: 14, damage: 3, range: 2.3, lunge: 10, push: 2, hitstop: 6, stun: 24 },
+  airKick: { startup: 9, active: 3, recovery: 18, damage: 4, range: 2.4, lunge: 11, push: 15, hitstop: 9, stun: 60 },
+  spike: { startup: HEAVY_STARTUP, active: 4, recovery: 22, damage: 10, range: 2.4, lunge: 11, push: 6, hitstop: 16, stun: 60 },
+};
+
+export const COMBO = {
+  /** Most extra stun a prompt heavy adds so that it still connects. A late one lets them recover first. */
+  heavyHold: 6,
+  /** Hits in a row needed before a heavy knocks the opponent away. */
+  finisherAt: 2,
+  /** Stun of any further hit that is not the finisher, short enough to escape. */
+  spentStun: 8,
+  /** Hits in a row after which that short stun applies. */
+  spentAt: 5,
+};
+
+/** Where the finisher sends them, by held direction. `rebound` is the share of the fall kept as a bounce. */
+export const TOSS = {
+  plain: { speed: 26, lift: 7, rebound: 0.35 },
+  far: { speed: 33, lift: 8, rebound: 0.35 },
+  side: { speed: 26, lift: 7, rebound: 0.35 },
+  up: { speed: 5, lift: 21, rebound: 0.3 },
+  down: { speed: 7, lift: -24, rebound: 0.45 },
+};
+
+/** Best of three. Times are in frames. */
+export const MATCH = {
+  winsNeeded: 2,
+  /** Facing off before the first round, and before the later ones. */
+  intro: 150,
+  shortIntro: 80,
+  /** From the knockout to naming the winner, then on to the next round. */
+  verdict: 80,
+  rest: 110,
+};
+
+/** Streaking after a tossed opponent. */
+export const CHASE = {
+  speed: 50,
+  minFrames: 11,
+  maxFrames: 22,
+  /** Gap left between the two on arrival. */
+  distance: 1.4,
+  /** Frames the opponent hangs in the air once caught, and in which a follow-up can start. */
+  hang: 30,
+  /** Frame of a toss from which the victim can dash or guard out of it. */
+  escapeAt: 20,
+  spikeSpeed: 40,
+  spikeRebound: 0.18,
+};
+
+/** The red slip around an attacker after a parry. */
+export const SIDESTEP = {
+  frames: 20,
+  /** An attack can start from this frame. */
+  cancelAt: 13,
+  /** Where it ends, in radians round from the attacker's front: just past their shoulder. */
+  flank: 1.7,
+  minArc: 0.7,
+  maxArc: 2.8,
+  distance: 1.5,
+  stagger: 56,
+};

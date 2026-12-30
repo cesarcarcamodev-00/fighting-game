@@ -1,0 +1,63 @@
+import { COMBO, RESOURCES, STANCE } from '../config/tuning';
+import type { Match } from '../sim/match';
+
+/** Health and stance bars plus short combat call-outs. */
+export class Hud {
+  private bars = [0, 1].map((i) => ({
+    hp: document.querySelector<HTMLElement>(`#p${i} .hp i`)!,
+    stance: document.querySelector<HTMLElement>(`#p${i} .stance i`)!,
+    wins: [...document.querySelectorAll<HTMLElement>(`#p${i} .wins b`)],
+  }));
+  private call = document.querySelector<HTMLElement>('#call')!;
+  private mode = document.querySelector<HTMLElement>('#mode')!;
+  private combo = document.querySelector<HTMLElement>('#combo')!;
+  private red = document.querySelector<HTMLElement>('#red')!;
+  /** What the dash control is called, for prompts. */
+  dashName = 'SHIFT';
+  private timer = 0;
+  private statusTimer = 0;
+
+  announce(text: string, color = '#fff', seconds = 0.7) {
+    this.call.textContent = text;
+    this.call.style.color = color;
+    this.call.classList.remove('pop');
+    void this.call.offsetWidth; // restart the CSS animation
+    this.call.classList.add('pop');
+    this.timer = seconds;
+  }
+
+  /** Red edges closing in for a moment. */
+  tint() {
+    this.red.classList.remove('pulse');
+    void this.red.offsetWidth; // restart the CSS animation
+    this.red.classList.add('pulse');
+  }
+
+  /** Shows a setting for a moment, then goes back to the menu hint. */
+  status(text: string) {
+    this.mode.textContent = text;
+    this.statusTimer = 2;
+  }
+
+  update({ world, wins }: Match, dt: number) {
+    world.fighters.forEach((f, i) => {
+      this.bars[i].hp.style.width = `${(f.hp / RESOURCES.maxHp) * 100}%`;
+      this.bars[i].stance.style.width = `${(f.stance / RESOURCES.maxStance) * 100}%`;
+      this.bars[i].stance.classList.toggle('low', f.stance <= STANCE.escape);
+      this.bars[i].wins.forEach((mark, n) => mark.classList.toggle('won', n < wins[i]));
+    });
+    const [me, foe] = world.fighters;
+    const hits = me.combo;
+    let next = '';
+    if (me.linkWait || me.linkAge >= 0) next = `${this.dashName} ON THE RING`;
+    else if (me.chaseReady) next = `${this.dashName}!`;
+    else if (me.pursuit > 0) next = 'LIGHT / HEAVY!';
+    else if (hits >= COMBO.finisherAt && !foe.tossed) next = 'HEAVY!';
+    const ready = next !== '';
+    this.combo.textContent = hits < 2 ? '' : ready ? `${hits} HITS  ·  ${next}` : `${hits} HITS`;
+    this.combo.classList.toggle('ready', ready);
+    if (this.statusTimer > 0 && (this.statusTimer -= dt) <= 0) this.mode.textContent = 'Esc: menu and controls';
+    this.timer -= dt;
+    if (this.timer <= 0) this.call.textContent = '';
+  }
+}
