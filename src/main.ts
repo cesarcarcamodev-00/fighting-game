@@ -15,7 +15,6 @@ import type { SimEvent } from './sim/types';
 import { Match, type Cue } from './sim/match';
 import { floorAt } from './helpers/arena';
 import { buildCity } from './render/city';
-import { GRABS } from './helpers/grab';
 import { ADVANCED, BASICS, CHASE_LESSON, type Words } from './tutorial/lessons';
 import { Tutorial } from './tutorial/tutorial';
 import { isMine, linkTo, myKey, myRoom, roomInUrl, showInUrl } from './net/link';
@@ -163,7 +162,6 @@ const menu = new PauseMenu({
 const touch = new TouchControls(
   input,
   (active) => {
-    hud.quiet = active;
     // There is no camera control on touch, so it always follows the opponent.
     if (active) input.locked = true;
     showMode();
@@ -210,7 +208,6 @@ const present = (event: SimEvent) => {
       effects.shockwave(pos, dir, views[who].energy, 3);
       sfx.crack(from);
       slowmo = 0.45;
-      hud.callout(GRABS[world.fighters[who].grabKind] + ((event.stale ?? 1) < 1 ? ` · STALE ${Math.round(event.stale! * 100)}%` : ''), '#ffd23f');
       break;
     case 'hit':
       if (event.thrown) {
@@ -232,18 +229,11 @@ const present = (event: SimEvent) => {
         effects.dust(world.fighters[who].pos, 14);
         sfx.boom(from);
         slowmo = 0.3;
-        hud.callout('FINISH', '#ffd23f');
       } else if (event.pierced) {
         // The guard rings out as it gives way, so the reason for the hit is clear.
         effects.sparks(pos, dir.clone().negate(), 0x9fc4ff, 14, 14);
         sfx.crack(from);
-        hud.callout('GUARD PIERCED', '#9fc4ff');
-      } else if (world.fighters[1 - who].move === 'launcher') hud.callout('LAUNCH', '#ffd23f');
-      else if (world.fighters[1 - who].move === 'sweep') hud.callout('SWEEP', '#ffd23f');
-      else if (event.flanked) hud.callout('FLANKED', '#7fe9ff');
-      else if (event.counter) hud.callout('COUNTER', '#ff4d6d');
-      // Said last, so it is the word that stays.
-      if ((event.stale ?? 1) < 1) hud.callout(`STALE ${Math.round(event.stale! * 100)}%`, '#c9ccd4');
+      }
       if (event.rush) {
         const { energy } = views[1 - who];
         effects.flash(pos, energy, 0.55);
@@ -260,7 +250,6 @@ const present = (event: SimEvent) => {
       views[who].animator.impulse(dir, world.fighters[who].yaw, 0.2 + power * 0.3);
       chase.shake(0.15);
       sfx.block(from);
-      if (event.open) hud.callout('OPEN!', '#7fe9ff');
       break;
     case 'parry':
       touch.buzz(35);
@@ -272,7 +261,6 @@ const present = (event: SimEvent) => {
       sfx.crack(from);
       slowmo = 0.45;
       hud.tint();
-      hud.callout('SLIP', '#ff4d62');
       break;
     case 'break':
       effects.flash(pos, 0xffd23f, 0.7);
@@ -283,7 +271,6 @@ const present = (event: SimEvent) => {
       sfx.crack(from);
       sfx.boom(from);
       slowmo = 0.4;
-      hud.announce('STANCE BREAK', '#ffd23f', 1);
       break;
     case 'clash':
       touch.buzz(45);
@@ -302,7 +289,6 @@ const present = (event: SimEvent) => {
         sfx.boom(from);
         slowmo = 0.5;
       }
-      hud.callout('CLASH', '#bff6ff');
       break;
     case 'crash':
       touch.buzz(35);
@@ -319,7 +305,6 @@ const present = (event: SimEvent) => {
       chase.shake(0.8);
       sfx.boom(from);
       slowmo = 0.4;
-      hud.callout('DEMOLISHED', '#ffb347');
       break;
     }
     case 'slam':
@@ -349,7 +334,6 @@ const present = (event: SimEvent) => {
       effects.shockwave(pos, dir, views[who].energy, 2);
       sfx.vanish(from);
       slowmo = 0.4;
-      hud.callout(event.turned ? 'COUNTER' : event.escape ? 'ESCAPE' : 'VANISH', '#c9a7ff');
       break;
     case 'land':
       effects.dust(pos, Math.round(4 + power * 14));
@@ -388,7 +372,6 @@ const present = (event: SimEvent) => {
       effects.dust(world.fighters[who].pos, 10);
       chase.shake(0.2);
       sfx.rush(from, 0.55);
-      hud.callout(event.loops ? `LINK ×${event.loops}` : 'CHASE', event.loops ? '#ffd23f' : '#7fe9ff');
       break;
     case 'catch':
       // A breath to choose between the quick hits and the spike.

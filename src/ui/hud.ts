@@ -1,7 +1,7 @@
 import { COMBO, RESOURCES, STANCE } from '../config/tuning';
 import type { Match } from '../sim/match';
 
-/** Health and stance bars plus short combat call-outs. */
+/** Health and stance bars, the hit count and the match announcements. */
 export class Hud {
   private bars = [0, 1].map((i) => ({
     hp: document.querySelector<HTMLElement>(`#p${i} .hp i`)!,
@@ -12,8 +12,6 @@ export class Hud {
   private mode = document.querySelector<HTMLElement>('#mode')!;
   private combo = document.querySelector<HTMLElement>('#combo')!;
   private red = document.querySelector<HTMLElement>('#red')!;
-  /** Leaves out the names of moves and the prompts, which crowd a phone. */
-  quiet = false;
   /** Keys worth pressing right now. */
   prompt: readonly string[] = [];
   private timer = 0;
@@ -26,11 +24,6 @@ export class Hud {
     void this.call.offsetWidth; // restart the CSS animation
     this.call.classList.add('pop');
     this.timer = seconds;
-  }
-
-  /** Names a move as it happens. */
-  callout(text: string, color: string) {
-    if (!this.quiet) this.announce(text, color);
   }
 
   /** Red edges closing in for a moment. */
@@ -60,21 +53,12 @@ export class Hud {
     });
     const me = world.fighters[seat];
     const foe = world.fighters[1 - seat];
-    const hits = me.combo;
-    let next = '';
     // Being chased: the one moment to answer.
     const chased = foe.state === 'chase' && me.state === 'launched' && me.stance > STANCE.counter;
-    if (chased) next = 'SHIFT TO COUNTER!';
-    else if (me.linkAge >= 0 || me.chaseReady) next = 'SHIFT!';
-    else if (me.pursuit > 0) next = 'LIGHT / HEAVY!';
-    else if (hits >= COMBO.finisherAt && !foe.tossed) next = 'HEAVY!';
     if (chased || me.linkAge >= 0 || me.chaseReady) this.prompt = ['ShiftLeft'];
     else if (me.pursuit > 0) this.prompt = ['KeyJ', 'KeyK'];
-    else this.prompt = next === 'HEAVY!' ? ['KeyK'] : [];
-    if (this.quiet) next = '';
-    const ready = next !== '';
-    this.combo.textContent = hits < 2 ? '' : ready ? `${hits} HITS  ·  ${next}` : `${hits} HITS`;
-    this.combo.classList.toggle('ready', ready);
+    else this.prompt = me.combo >= COMBO.finisherAt && !foe.tossed ? ['KeyK'] : [];
+    this.combo.textContent = me.combo < 2 ? '' : `${me.combo} HITS`;
     if (this.statusTimer > 0 && (this.statusTimer -= dt) <= 0) this.mode.textContent = 'Esc: menu and controls';
     this.timer -= dt;
     if (this.timer <= 0) this.call.textContent = '';
