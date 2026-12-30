@@ -69,25 +69,18 @@ const menu = new PauseMenu({
 const touch = new TouchControls(
   input,
   (active) => {
-    hud.dashName = active ? 'DASH' : 'SHIFT';
+    hud.quiet = active;
     // There is no camera control on touch, so it always follows the opponent.
     if (active) input.locked = true;
     showMode();
   },
-  {
-    pause: () => menu.show(),
-    rematch,
-    urgent() {
-      const [me] = world.fighters;
-      return me.state === 'hit' || me.state === 'launched' || me.chaseReady || me.linkWait || me.linkAge >= 0;
-    },
-  },
+  { pause: () => menu.show(), rematch },
 );
 touch.detect();
 
 const resize = () => {
   renderer.setSize(innerWidth, innerHeight);
-  chase.camera.aspect = innerWidth / innerHeight;
+  chase.frame(innerWidth, innerHeight);
 };
 addEventListener('resize', resize);
 addEventListener('mousedown', () => sfx.unlock());
@@ -118,14 +111,14 @@ const present = (event: SimEvent) => {
         effects.dust(world.fighters[who].pos, 14);
         sfx.boom(from);
         slowmo = 0.3;
-        hud.announce('FINISH', '#ffd23f');
+        hud.callout('FINISH', '#ffd23f');
       } else if (event.pierced) {
         // The guard rings out as it gives way, so the reason for the hit is clear.
         effects.sparks(pos, dir.clone().negate(), 0x9fc4ff, 14, 14);
         sfx.crack(from);
-        hud.announce('GUARD PIERCED', '#9fc4ff');
-      } else if (event.flanked) hud.announce('FLANKED', '#7fe9ff');
-      else if (event.counter) hud.announce('COUNTER', '#ff4d6d');
+        hud.callout('GUARD PIERCED', '#9fc4ff');
+      } else if (event.flanked) hud.callout('FLANKED', '#7fe9ff');
+      else if (event.counter) hud.callout('COUNTER', '#ff4d6d');
       if (event.rush) {
         const { energy } = views[1 - who];
         effects.flash(pos, energy, 0.55);
@@ -153,7 +146,7 @@ const present = (event: SimEvent) => {
       sfx.crack(from);
       slowmo = 0.45;
       hud.tint();
-      hud.announce('SLIP', '#ff4d62');
+      hud.callout('SLIP', '#ff4d62');
       break;
     case 'break':
       effects.flash(pos, 0xffd23f, 0.7);
@@ -183,7 +176,7 @@ const present = (event: SimEvent) => {
         sfx.boom(from);
         slowmo = 0.5;
       }
-      hud.announce('CLASH', '#bff6ff');
+      hud.callout('CLASH', '#bff6ff');
       break;
     case 'slam':
       effects.dust(pos, 16);
@@ -203,7 +196,7 @@ const present = (event: SimEvent) => {
       effects.shockwave(pos, dir, views[who].energy, 2);
       sfx.vanish(from);
       slowmo = 0.4;
-      hud.announce(event.escape ? 'ESCAPE' : 'VANISH', '#c9a7ff');
+      hud.callout(event.escape ? 'ESCAPE' : 'VANISH', '#c9a7ff');
       break;
     case 'land':
       effects.dust(pos, Math.round(4 + power * 14));
@@ -242,7 +235,7 @@ const present = (event: SimEvent) => {
       effects.dust(world.fighters[who].pos, 10);
       chase.shake(0.2);
       sfx.rush(from, 0.55);
-      hud.announce(event.loops ? `LINK ×${event.loops}` : 'CHASE', event.loops ? '#ffd23f' : '#7fe9ff');
+      hud.callout(event.loops ? `LINK ×${event.loops}` : 'CHASE', event.loops ? '#ffd23f' : '#7fe9ff');
       break;
     case 'catch':
       // A breath to choose between the quick hits and the spike.
@@ -273,7 +266,8 @@ const NAMES = ['KAI', 'RUKA'];
 const announce = ({ type, who }: Cue) => {
   if (type === 'round') {
     for (const view of views) view.animator.atEase();
-    chase.cut(FACE_OFF, 1.7, 8.5, 0.5);
+    const { from, distance } = faceOff();
+    chase.cut(FACE_OFF, from, distance, 0.5);
     hud.announce(match.lastRound ? 'FINAL ROUND' : `ROUND ${match.round}`, '#fff', match.introFrames / 60 - 0.2);
   } else if (type === 'fight') {
     for (const view of views) view.animator.ready();
@@ -284,12 +278,15 @@ const announce = ({ type, who }: Cue) => {
 
 /** Midway between the starting positions. */
 const FACE_OFF = new Vector3(0, 1.1, 0);
+/** Side-on, or on an upright screen from further back and more behind, where both fighters fit. */
+const faceOff = () => (chase.upright ? { from: 0.75, distance: 15 } : { from: 1.7, distance: 8.5 });
 /** Points the camera: circling before a round and after a knockout, behind the player in between. */
 const film = (dt: number) => {
   if (match.phase === 'intro') {
     // Swings from the side round to behind the player.
     const t = Math.min(1, match.frame / match.introFrames);
-    chase.shot(FACE_OFF, 1.7 - 1.3 * easeInOut(t), 8.5, 0.5, dt);
+    const { from, distance } = faceOff();
+    chase.shot(FACE_OFF, from + (0.4 - from) * easeInOut(t), distance, 0.5, dt);
   } else if (match.phase !== 'fight' && match.winner >= 0 && slowmo <= 0) {
     const winner = world.fighters[match.winner];
     // From the front and slightly below, drifting round them.
@@ -323,7 +320,7 @@ renderer.setAnimationLoop((now: number) => {
   resolution.update((now - previous) / 1000);
   const dt = Math.min(0.05, Math.max(0, (now - previous) / 1000));
   previous = now;
-  if (menu.open || touch.blocked) {
+  if (menu.open) {
     renderer.render(scene, chase.camera);
     return;
   }
@@ -363,6 +360,7 @@ renderer.setAnimationLoop((now: number) => {
   sun.target.position.copy(views[0].position).setY(0);
   sun.position.copy(sun.target.position).add(sunOffset);
   hud.update(match, dt);
+  touch.prompt(hud.prompt);
   touch.offerRematch(match.phase === 'won');
   renderer.render(scene, chase.camera);
 });

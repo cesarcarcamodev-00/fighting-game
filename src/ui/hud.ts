@@ -1,4 +1,5 @@
 import { COMBO, RESOURCES, STANCE } from '../config/tuning';
+import { linkOpen } from '../helpers/link';
 import type { Match } from '../sim/match';
 
 /** Health and stance bars plus short combat call-outs. */
@@ -12,8 +13,10 @@ export class Hud {
   private mode = document.querySelector<HTMLElement>('#mode')!;
   private combo = document.querySelector<HTMLElement>('#combo')!;
   private red = document.querySelector<HTMLElement>('#red')!;
-  /** What the dash control is called, for prompts. */
-  dashName = 'SHIFT';
+  /** Leaves out the names of moves and the prompts, which crowd a phone. */
+  quiet = false;
+  /** Keys worth pressing right now. */
+  prompt: readonly string[] = [];
   private timer = 0;
   private statusTimer = 0;
 
@@ -24,6 +27,11 @@ export class Hud {
     void this.call.offsetWidth; // restart the CSS animation
     this.call.classList.add('pop');
     this.timer = seconds;
+  }
+
+  /** Names a move as it happens. */
+  callout(text: string, color: string) {
+    if (!this.quiet) this.announce(text, color);
   }
 
   /** Red edges closing in for a moment. */
@@ -49,10 +57,15 @@ export class Hud {
     const [me, foe] = world.fighters;
     const hits = me.combo;
     let next = '';
-    if (me.linkWait || me.linkAge >= 0) next = `${this.dashName} ON THE RING`;
-    else if (me.chaseReady) next = `${this.dashName}!`;
+    if (me.linkWait || me.linkAge >= 0) next = 'SHIFT ON THE RING';
+    else if (me.chaseReady) next = 'SHIFT!';
     else if (me.pursuit > 0) next = 'LIGHT / HEAVY!';
     else if (hits >= COMBO.finisherAt && !foe.tossed) next = 'HEAVY!';
+    if (me.linkAge >= 0) this.prompt = linkOpen(me.linkAge, me.loops) ? ['ShiftLeft'] : [];
+    else if (me.chaseReady) this.prompt = ['ShiftLeft'];
+    else if (me.pursuit > 0) this.prompt = ['KeyJ', 'KeyK'];
+    else this.prompt = next === 'HEAVY!' ? ['KeyK'] : [];
+    if (this.quiet) next = '';
     const ready = next !== '';
     this.combo.textContent = hits < 2 ? '' : ready ? `${hits} HITS  ·  ${next}` : `${hits} HITS`;
     this.combo.classList.toggle('ready', ready);

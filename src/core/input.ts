@@ -14,7 +14,7 @@ export class Input {
   private enabled = true;
   private lastDescend = -1e9;
   private dive = false;
-  private aim: { x: number; y: number } | null = null;
+  private hop = false;
 
   constructor(private canvas: HTMLElement) {
     addEventListener('keydown', (e) => {
@@ -68,10 +68,10 @@ export class Input {
     this.pressed.add(code);
   }
 
-  /** Touch: dash along the stick. The direction is kept until it is used, even if the thumb lifts first. */
-  dash() {
-    this.press('ShiftLeft');
-    if (this.enabled) this.aim = { ...this.stick };
+  /** Touch: jump, straight up if the stick is at rest. */
+  leap() {
+    this.press('Space');
+    this.hop = this.enabled;
   }
 
   /** Touch: drop to the ground. */
@@ -92,9 +92,8 @@ export class Input {
   /** `slope` is the climb of "forward": toward the target, or where the camera looks. */
   intent(cameraYaw: number, slope: number): Intent {
     const intent = emptyIntent();
-    const stick = this.aim ?? this.stick;
-    const forward = (this.held.has('KeyW') ? 1 : 0) - (this.held.has('KeyS') ? 1 : 0) || stick.y;
-    const right = (this.held.has('KeyD') ? 1 : 0) - (this.held.has('KeyA') ? 1 : 0) || stick.x;
+    const forward = (this.held.has('KeyW') ? 1 : 0) - (this.held.has('KeyS') ? 1 : 0) || this.stick.y;
+    const right = (this.held.has('KeyD') ? 1 : 0) - (this.held.has('KeyA') ? 1 : 0) || this.stick.x;
     // Keys never exceed full speed on a diagonal; a stick may ask for less.
     const length = Math.max(1, Math.hypot(forward, right));
     intent.moveX = (Math.sin(cameraYaw) * forward - Math.cos(cameraYaw) * right) / length;
@@ -106,6 +105,7 @@ export class Input {
     intent.rise = this.held.has('Space');
     intent.descend = this.held.has('KeyC');
     intent.jumpPressed = this.pressed.has('Space');
+    intent.hop = this.hop;
     intent.dashPressed = this.any(this.pressed, 'ShiftLeft', 'ShiftRight');
     intent.dashHeld = this.any(this.held, 'ShiftLeft', 'ShiftRight');
     intent.lightPressed = this.any(this.pressed, 'Mouse0', 'KeyJ');
@@ -118,7 +118,6 @@ export class Input {
   /** Call after a simulation step has consumed the presses. */
   flush() {
     this.pressed.clear();
-    this.dive = false;
-    this.aim = null;
+    this.dive = this.hop = false;
   }
 }

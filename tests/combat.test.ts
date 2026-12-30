@@ -123,8 +123,8 @@ describe('strikes and counters', () => {
       return saw('parry');
     };
     const good = Array.from({ length: 30 }, (_, i) => i).filter(slips);
-    expect(good.length).toBeGreaterThanOrEqual(8);
-    expect(good.length).toBeLessThanOrEqual(10);
+    expect(good.length).toBeGreaterThanOrEqual(11);
+    expect(good.length).toBeLessThanOrEqual(13);
     // One unbroken window that ends as the blow lands.
     expect(good.at(-1)! - good[0]).toBe(good.length - 1);
   });

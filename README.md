@@ -14,19 +14,21 @@ Press Esc (or P) to pause; the menu lists every control and sets the opponent. K
 
 ## On a phone
 
-Run `npm run dev:phone` and open the "Network" address it prints on a phone on the same Wi-Fi. While it runs, anyone on that network can open the game. Hold the phone sideways. The touch controls appear by themselves, and the pause menu lists them.
+Run `npm run dev:phone` and open the "Network" address it prints on a phone on the same Wi-Fi. While it runs, anyone on that network can open the game. It plays upright or sideways. The touch controls appear by themselves, and the pause menu lists them.
 
 | Touch | What it does |
 | --- | --- |
-| Left thumb | Move; the stick appears where you touch |
-| Dash (left) | Swipe any way to dash that way. Keep holding to sprint or boost, steering with the same thumb |
-| Jump | Hold for height. Again in the air to fly, then hold to climb |
-| Jump, drag down | Sink; a quick flick dives |
+| Left thumb | Move |
 | Light, Heavy, Guard | Tap, or hold Guard |
-| Light or Heavy in a dash | Rush attack, from the side you dashed |
+| Dash | Tap to dash, hold to sprint or boost |
+| Dash, swipe up | Jump, straight up if the stick is at rest. Again in the air to fly, then hold to climb |
+| Dash, swipe down | Sink; a quick flick dives |
 | Heavy, swipe down | Aims a toss into the ground |
+| Slide from Dash onto Light or Heavy | Rush attack, from the side the stick points |
 
-A dash goes as soon as the swipe shows its direction. One without a direction waits up to 70 ms for a swipe, except in a combo or a chase, where it is instant.
+A button glows when it is the moment to press it: Heavy to toss, Dash to chase.
+
+The dash starts on touch and the swipe then changes it, so vanishes and escapes keep their timing.
 
 ## Movement
 

@@ -16,8 +16,28 @@ export class ChaseCamera {
   private punch = 0;
   private roll = 0;
   private time = 0;
+  /** Field of view on a wide screen; an upright one opens it further. */
+  private lens = 62;
+  /** Held upright, with a picture taller than it is wide. */
+  upright = false;
   private settle = 1;
   private swoop = 0;
+
+  /** Fits the picture to the screen. Held upright, the fight sits above the thumbs. */
+  frame(width: number, height: number) {
+    this.upright = height > width;
+    this.camera.aspect = width / height;
+    if (this.upright) this.camera.setViewOffset(width, height, 0, height * 0.1, width, height);
+    else this.camera.clearViewOffset();
+    this.focus();
+  }
+
+  private focus() {
+    // An upright screen is so narrow that the usual lens would lose the opponent off the sides.
+    const widen = this.upright ? Math.min(1.5, Math.sqrt(1 / this.camera.aspect)) : 1;
+    this.camera.fov = (Math.atan(Math.tan((this.lens * Math.PI) / 360) * widen) * 360) / Math.PI;
+    this.camera.updateProjectionMatrix();
+  }
 
   shake(amount: number) {
     this.trauma = Math.min(1, this.trauma + amount);
@@ -49,8 +69,8 @@ export class ChaseCamera {
     this.look.lerp(center, 1 - Math.exp(-5 * dt));
     this.camera.position.copy(this.position);
     this.camera.lookAt(this.look);
-    this.camera.fov = damp(this.camera.fov, 50, 4, dt);
-    this.camera.updateProjectionMatrix();
+    this.lens = damp(this.lens, 50, 4, dt);
+    this.focus();
     this.settle = 0;
   }
 
@@ -82,7 +102,7 @@ export class ChaseCamera {
     const wanted = focus
       .clone()
       .addScaledVector(forward, -distance * Math.cos(elevation))
-      .addScaledVector(right, 1.25);
+      .addScaledVector(right, this.upright ? 0.8 : 1.25);
     wanted.y += distance * Math.sin(elevation) + 0.35;
     wanted.y = Math.max(0.5, wanted.y);
     // Eases back behind the player after a staged view.
@@ -108,7 +128,7 @@ export class ChaseCamera {
     this.camera.rotateZ(this.roll + Math.sin(this.time * 71) * s * 0.035);
 
     this.punch = damp(this.punch, 0, 9, dt);
-    this.camera.fov = damp(this.camera.fov, 62 - this.punch * 9 + rush * 17, 10, dt);
-    this.camera.updateProjectionMatrix();
+    this.lens = damp(this.lens, 62 - this.punch * 9 + rush * 17, 10, dt);
+    this.focus();
   }
 }

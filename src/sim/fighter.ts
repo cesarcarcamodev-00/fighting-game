@@ -43,8 +43,7 @@ export class Fighter {
   private diveBuffer = 0;
   /** Still climbing from a jump whose height the button can cut short. */
   private jumpRising = false;
-  /** Direction held when a dash was pressed, for one that has to wait its turn. */
-  private readonly dashWish = new Vector3();
+  private hop = false;
   private dashGap = 999;
   /** A fresh dash, not one from a mashed string, can turn into a vanish. */
   vanishReady = false;
@@ -183,7 +182,6 @@ export class Fighter {
     if (intent.heavyPressed) this.heavyBuffer = BUFFER;
     if (intent.dashPressed) {
       this.dashBuffer = BUFFER;
-      wishOf(intent, this.dashWish);
       this.tryLink();
       if (this.state === 'hit' || this.state === 'launched') {
         // One deliberate press, not mashing, slips out of a combo.
@@ -192,7 +190,12 @@ export class Fighter {
         this.escapeGap = 0;
       }
     }
-    if (intent.jumpPressed) this.jumpBuffer = BUFFER;
+    if (intent.jumpPressed) {
+      this.jumpBuffer = BUFFER;
+      this.hop = intent.hop;
+      // A swiped jump replaces the dash its touch began, even when both arrive on one frame.
+      if (intent.hop) this.dashBuffer = 0;
+    }
     if (intent.divePressed && !this.grounded) this.diveBuffer = BUFFER;
     if (intent.guardPressed) {
       // Mashing guard does not earn a parry window.
@@ -296,6 +299,7 @@ export class Fighter {
     if (this.jumpBuffer <= 0) return false;
     this.jumpBuffer = 0;
     const dir = new Vector3(0, 1, 0);
+    if (this.hop && Math.hypot(intent.moveX, intent.moveZ) < 0.1) this.vel.x = this.vel.z = 0;
     if (this.grounded) {
       const speed = Math.hypot(this.vel.x, this.vel.z);
       const leap = this.state === 'dash' || this.state === 'boost';
@@ -415,7 +419,6 @@ export class Fighter {
     }
     this.dashBuffer = 0;
     wishOf(intent, this.dashDir);
-    if (this.dashDir.lengthSq() < 0.01) this.dashDir.copy(this.dashWish);
     // With no direction held, a dash closes on the opponent, or dodges back from a blow on its way.
     if (this.dashDir.lengthSq() < 0.01) {
       this.dashDir.subVectors(foe.pos, this.pos);

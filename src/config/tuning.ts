@@ -73,7 +73,7 @@ export const RUSH = {
 
 export const COUNTER = {
   /** Frames before a heavy lands in which a guard press slips it. */
-  parryWindow: 9,
+  parryWindow: 12,
   parryLockout: 24,
   vanishWindow: 11,
   /** Chained dashes closer together than this cannot vanish. */
