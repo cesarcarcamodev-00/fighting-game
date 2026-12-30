@@ -6,6 +6,12 @@ export interface MenuActions {
   rematch(): void;
   setMode(mode: AiMode): void;
   toggleLock(): void;
+  /** Starts the tutorial, from the top or from the part about chasing. */
+  learn(part: 'all' | 'chase'): void;
+  invite(): void;
+  /** Another screen is up, and let go of the mouse itself. */
+  covered(): boolean;
+  leaveMatch(): void;
 }
 
 /** Leaving mouse capture and the Esc key can arrive together; the second is ignored. */
@@ -14,6 +20,8 @@ const SETTLE = 250;
 /** Pause screen: the controls, the opponent and rematch. */
 export class PauseMenu {
   open = false;
+  /** An online match goes on behind the menu, so leaving the page need not open it. */
+  online = false;
   private root = document.querySelector<HTMLElement>('#menu')!;
   private lock = document.querySelector<HTMLElement>('#lock')!;
   private modes = [...document.querySelectorAll<HTMLButtonElement>('#menu [data-mode]')];
@@ -25,17 +33,31 @@ export class PauseMenu {
     });
     // Esc while the mouse is captured only releases it, so that is what pauses.
     document.addEventListener('pointerlockchange', () => {
-      if (!document.pointerLockElement) this.show();
+      if (!document.pointerLockElement && !actions.covered()) this.show();
     });
     // Leaving the page, by app switch or screen lock, pauses too.
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.show();
+      if (document.hidden && !this.online) this.show();
     });
     document.querySelector('#resume')!.addEventListener('click', () => this.hide());
     document.querySelector('#rematch')!.addEventListener('click', () => {
       actions.rematch();
       this.hide();
     });
+    document.querySelector('#invite')!.addEventListener('click', () => {
+      this.hide();
+      actions.invite();
+    });
+    document.querySelector('#leave-match')!.addEventListener('click', () => {
+      actions.leaveMatch();
+      this.hide();
+    });
+    for (const button of document.querySelectorAll<HTMLElement>('#menu [data-learn]')) {
+      button.addEventListener('click', () => {
+        actions.learn(button.dataset.learn as 'all' | 'chase');
+        this.hide();
+      });
+    }
     this.lock.addEventListener('click', () => actions.toggleLock());
     for (const button of this.modes) button.addEventListener('click', () => actions.setMode(button.dataset.mode as AiMode));
   }

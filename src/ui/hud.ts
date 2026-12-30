@@ -47,14 +47,20 @@ export class Hud {
     this.statusTimer = 2;
   }
 
-  update({ world, wins }: Match, dt: number) {
+  /** Marks which of the two is the player. */
+  names(names: readonly string[], seat: 0 | 1) {
+    names.forEach((name, i) => (document.querySelector(`#p${i} .name`)!.textContent = i === seat ? `${name} (you)` : name));
+  }
+
+  update({ world, wins }: Match, seat: 0 | 1, dt: number) {
     world.fighters.forEach((f, i) => {
       this.bars[i].hp.style.width = `${(f.hp / RESOURCES.maxHp) * 100}%`;
       this.bars[i].stance.style.width = `${(f.stance / RESOURCES.maxStance) * 100}%`;
       this.bars[i].stance.classList.toggle('low', f.stance <= STANCE.escape);
       this.bars[i].wins.forEach((mark, n) => mark.classList.toggle('won', n < wins[i]));
     });
-    const [me, foe] = world.fighters;
+    const me = world.fighters[seat];
+    const foe = world.fighters[1 - seat];
     const hits = me.combo;
     let next = '';
     if (me.linkWait || me.linkAge >= 0) next = 'SHIFT ON THE RING';

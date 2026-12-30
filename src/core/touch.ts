@@ -6,8 +6,8 @@ const RADIUS = 56;
 const DEAD_ZONE = 0.18;
 /** A downward swipe finished this soon (ms) is a flick, which dives. */
 const FLICK = 240;
-/** A stick pushed this soon (ms) after the button still turns a jump into a dash: both thumbs moved together. */
-const TOGETHER = 90;
+/** Keys that mean someone is at a keyboard. Phones send others, such as the volume buttons. */
+const TYPED = /^(Key|Digit|Arrow|Space|Shift|Tab|Enter|Escape)/;
 
 /** On-screen stick and buttons. Each button stands in for a key, so the fighting rules never know the difference. */
 export class TouchControls {
@@ -20,8 +20,10 @@ export class TouchControls {
   private origin = { x: 0, y: 0 };
   /** Which button each finger is holding. */
   private fingers = new Map<number, HTMLElement>();
-  /** The finger on Jump / Dash. It jumps with the stick at rest and dashes with it pushed; it can also swipe and slide. */
-  private dash: { id: number; x: number; y: number; at: number; jumped: boolean; swipe: Swipe; slid: HTMLElement | null } | null = null;
+  /** The finger on Dash, which can slide onto an attack. */
+  private dash: { id: number; slid: HTMLElement | null } | null = null;
+  /** The finger on Jump, which can swipe down to sink or dive. */
+  private jump: { id: number; x: number; y: number; at: number; swipe: Swipe } | null = null;
   /** The finger on Heavy: pulled down, it aims a toss into the ground. */
   private slam: { id: number; x: number; y: number; swipe: Swipe } | null = null;
   private pads = [...document.querySelectorAll<HTMLElement>('#pads [data-key]')];
@@ -32,16 +34,16 @@ export class TouchControls {
     actions: {
       pause(): void;
       rematch(): void;
-      /** True when only a dash makes sense, whatever the stick is doing: a dodge, an escape or a chase. */
-      mustDash(): boolean;
     },
   ) {
     // The first touch brings the controls up; a key press puts them away.
     addEventListener('pointerdown', (e) => e.pointerType === 'touch' && this.set(true), true);
-    addEventListener('keydown', () => this.set(false));
+    addEventListener('keydown', (e) => TYPED.test(e.code) && this.set(false));
+    // The first finger of a touch means no other is down, so anything still held was lost by the browser.
+    addEventListener('pointerdown', (e) => e.pointerType === 'touch' && e.isPrimary && this.reset(), true);
 
     this.zone.addEventListener('pointerdown', (e) => {
-      if (this.thumb !== null) return;
+      // A newer finger takes the stick over.
       this.thumb = e.pointerId;
       this.origin = { x: e.clientX, y: e.clientY };
       this.base.style.left = `${e.clientX}px`;
@@ -53,16 +55,20 @@ export class TouchControls {
       button.addEventListener('pointerdown', (e) => {
         this.fingers.set(e.pointerId, button);
         button.classList.add('down');
-        if (button.dataset.key === 'ShiftLeft') return this.startMove(e, actions.mustDash());
-        input.press(button.dataset.key!);
+        if (button.dataset.key === 'Space') input.leap();
+        else input.press(button.dataset.key!);
+        if (button.dataset.key === 'Space') this.jump = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), swipe: null };
+        if (button.dataset.key === 'ShiftLeft') this.dash = { id: e.pointerId, slid: null };
         if (button.dataset.key === 'KeyK' && !this.slam) this.slam = { id: e.pointerId, x: e.clientX, y: e.clientY, swipe: null };
       });
     }
     addEventListener('pointermove', (e) => this.slam?.id === e.pointerId && this.moveSlam(e));
     addEventListener('pointermove', (e) => this.dash?.id === e.pointerId && this.moveDash(e));
+    addEventListener('pointermove', (e) => this.jump?.id === e.pointerId && this.moveJump(e));
     const lift = (e: PointerEvent) => {
       if (e.pointerId === this.thumb) this.releaseStick();
       if (e.pointerId === this.dash?.id) this.releaseDash();
+      if (e.pointerId === this.jump?.id) this.releaseJump();
       if (e.pointerId === this.slam?.id) this.releaseSlam();
       const button = this.fingers.get(e.pointerId);
       this.fingers.delete(e.pointerId);
@@ -88,12 +94,14 @@ export class TouchControls {
   /** Lights up the buttons worth pressing right now, by key. */
   prompt(keys: readonly string[]) {
     for (const button of this.pads) button.classList.toggle('cue', keys.includes(button.dataset.key!));
+    this.base.classList.toggle('cue', keys.includes('Stick'));
   }
 
   /** Lets go of everything, for when a menu takes over. */
   reset() {
     this.releaseStick();
     this.releaseDash();
+    this.releaseJump();
     this.releaseSlam();
     for (const button of this.fingers.values()) this.releaseButton(button);
     this.fingers.clear();
@@ -115,7 +123,6 @@ export class TouchControls {
     const reach = Math.min(1, RADIUS / (Math.hypot(dx, dy) || 1));
     this.knob.style.transform = `translate(${dx * reach}px, ${dy * reach}px)`;
     this.input.stick = stickVector(dx, dy, RADIUS, DEAD_ZONE);
-    if (this.dash?.jumped && this.pushed && performance.now() - this.dash.at < TOGETHER) this.turnToDash();
   }
 
   private releaseStick() {
@@ -126,48 +133,27 @@ export class TouchControls {
     this.base.classList.remove('held');
   }
 
-  private get pushed() {
-    return this.input.stick.x !== 0 || this.input.stick.y !== 0;
-  }
-
-  private startMove(e: PointerEvent, mustDash: boolean) {
-    if (this.dash) return;
-    const jumped = !this.pushed && !mustDash;
-    this.dash = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), jumped, swipe: null, slid: null };
-    this.input.press(jumped ? 'Space' : 'ShiftLeft');
-  }
-
-  private turnToDash() {
-    this.dash!.jumped = false;
-    this.input.release('Space');
-    this.input.press('ShiftLeft');
-  }
-
-  /** The move has already begun; this turns it into a drop, an attack or, from a dash, a jump. */
+  /** Sliding off Dash onto an attack throws it out of the dash. Where else the thumb drifts means nothing. */
   private moveDash(e: PointerEvent) {
     const dash = this.dash!;
     const under = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('#pads [data-slide]') ?? null;
-    if (under !== dash.slid) {
-      this.leaveSlide();
-      dash.slid = under;
-      if (under) {
-        if (dash.jumped) this.turnToDash();
-        under.classList.add('down');
-        this.input.press(under.dataset.key!);
-      }
-    }
-    const swipe = under ? null : swipeOf(e.clientX - dash.x, e.clientY - dash.y, dash.swipe);
-    if (swipe === dash.swipe) return;
-    // Already jumping: a thumb drifting up changes nothing.
-    if (dash.jumped && swipe !== 'down' && dash.swipe !== 'down') return;
+    if (under === dash.slid) return;
+    this.leaveSlide();
+    dash.slid = under;
+    if (!under) return;
+    under.classList.add('down');
+    this.input.press(under.dataset.key!);
+  }
+
+  /** Pulled down, Jump sinks instead of climbing; a quick flick dives. */
+  private moveJump(e: PointerEvent) {
+    const jump = this.jump!;
+    const swipe = swipeOf(e.clientX - jump.x, e.clientY - jump.y, jump.swipe);
+    if ((swipe === 'down') === (jump.swipe === 'down')) return;
+    jump.swipe = swipe;
+    if (swipe !== 'down') return this.input.release('KeyC');
     this.input.release('Space');
-    this.input.release('KeyC');
-    dash.swipe = swipe;
-    if (!swipe) return;
-    // Height is held at flying speed, not boosted.
-    this.input.release('ShiftLeft');
-    if (swipe === 'up') this.input.leap();
-    else if (performance.now() - dash.at < FLICK) this.input.plunge();
+    if (performance.now() - jump.at < FLICK) this.input.plunge();
     else this.input.press('KeyC');
   }
 
@@ -192,11 +178,13 @@ export class TouchControls {
   }
 
   private releaseDash() {
-    if (!this.dash) return;
     this.leaveSlide();
-    this.input.release('Space');
-    this.input.release('KeyC');
     this.dash = null;
+  }
+
+  private releaseJump() {
+    if (this.jump?.swipe === 'down') this.input.release('KeyC');
+    this.jump = null;
   }
 
   /** A short vibration, on phones that have it. */

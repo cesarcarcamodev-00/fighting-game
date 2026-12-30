@@ -4,18 +4,11 @@ import { swipeOf } from '../src/helpers/swipe';
 import type { Intent } from '../src/sim/types';
 import { World } from '../src/sim/world';
 
-describe('swipes on the dash button', () => {
+describe('swipes on a button', () => {
   it('ignores a resting thumb', () => expect(swipeOf(5, -12, null)).toBe(null));
   it('reads up and down', () => {
     expect(swipeOf(6, -34, null)).toBe('up');
     expect(swipeOf(-6, 34, null)).toBe('down');
-  });
-  it('leaves slides toward Light and Heavy alone', () => {
-    // Offsets of the two buttons from Dash in the layout, part-way and all the way.
-    for (const share of [0.3, 0.6, 1]) {
-      expect(swipeOf(-102 * share, 40 * share, null)).toBe(null);
-      expect(swipeOf(-84 * share, -64 * share, null)).toBe(null);
-    }
   });
   it('holds until the thumb comes back', () => {
     expect(swipeOf(30, -20, 'up')).toBe('up');

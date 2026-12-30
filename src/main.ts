@@ -1,6 +1,6 @@
 import { Vector3, WebGLRenderer } from 'three';
 import { Sfx } from './audio/sfx';
-import { BODY_BLOWS, DT, HEAVIES, LINK, MATCH, MOVE, MOVES } from './config/tuning';
+import { BODY_BLOWS, DT, HEAVIES, LINK, MATCH, MOVES } from './config/tuning';
 import { Input } from './core/input';
 import { TouchControls } from './core/touch';
 import { linkOpen } from './helpers/link';
@@ -14,6 +14,15 @@ import { AdaptiveResolution } from './render/resolution';
 import { Ai, type AiMode } from './sim/ai';
 import type { SimEvent } from './sim/types';
 import { Match, type Cue } from './sim/match';
+import { CHASE_LESSON, type Words } from './tutorial/lessons';
+import { Tutorial } from './tutorial/tutorial';
+import { isMine, linkTo, myKey, myRoom, roomInUrl, showInUrl } from './net/link';
+import { Room } from './net/room';
+import { GuestSession, HostSession, type Message, type Session } from './net/session';
+import { rulesVersion } from './net/snapshot';
+import { connect } from './net/wire';
+import { Lobby } from './ui/lobby';
+import { Coach } from './ui/coach';
 import { Hud } from './ui/hud';
 import { PauseMenu } from './ui/menu';
 
@@ -38,12 +47,23 @@ const views = [
 ];
 
 const MODES: Record<string, AiMode> = { Digit1: 'passive', Digit2: 'spar', Digit3: 'fight' };
+const NAMES = ['KAI', 'RUKA'];
 const LABELS: Record<AiMode, string> = { passive: 'training dummy', spar: 'sparring', fight: 'full fight' };
 const showMode = () => {
   hud.status(`Opponent: ${LABELS[ai.mode]}  ·  ${input.locked ? 'locked on' : 'free camera'}`);
   menu.reflect(ai.mode, input.locked);
 };
+/** Seconds of slow motion left, after counters and knockouts. */
+let slowmo = 0;
+/** The online match being played, if any, and the room it is in. */
+let session: Session | null = null;
+let room: Room | null = null;
+/** Which fighter the player at this screen is. */
+let seat: 0 | 1 = 0;
 const setMode = (mode: AiMode) => {
+  if (session) return;
+  // Choosing an opponent ends the tutorial.
+  if (tutorial.active) rematch();
   ai.mode = mode;
   showMode();
 };
@@ -51,20 +71,91 @@ const toggleLock = () => {
   input.locked = !input.locked;
   showMode();
 };
+const TOUCH_WORDS: Words = { move: 'Push the stick', jump: 'Jump', dash: 'Dash', light: 'Light', heavy: 'Heavy', guard: 'Guard', rush: 'Press Dash and slide onto Light or Heavy' };
+const KEY_WORDS: Words = { move: 'Hold W, A, S or D', jump: 'Space', dash: 'Shift', light: 'Left click', heavy: 'Right click', guard: 'F', rush: 'Shift, then a click while dashing' };
+const tutorial = new Tutorial(world, () => (touch.active ? TOUCH_WORDS : KEY_WORDS));
+const learn = (part: 'all' | 'chase') => {
+  match.practice();
+  tutorial.begin(part === 'chase' ? CHASE_LESSON : 0);
+  for (const view of views) view.animator.ready();
+  slowmo = 0;
+};
+const skipLesson = () => (tutorial.finished ? rematch() : tutorial.next());
 const rematch = () => {
+  if (session) return session.rematch();
+  tutorial.stop();
   match.restart();
   slowmo = 0;
 };
+/** Starts or ends playing as one side of an online match. */
+const play = (next: Session | null) => {
+  session = next;
+  seat = next?.seat ?? 0;
+  tutorial.stop();
+  slowmo = 0;
+  menu.online = next !== null;
+  document.body.classList.toggle('online', next !== null);
+  hud.names(NAMES, seat);
+  // The guest is told how the match stands; everyone else starts it.
+  if (seat === 0) match.restart();
+};
+const enterRoom = (code: string) => {
+  room?.close();
+  if (session) play(null);
+  const mine = isMine(code);
+  const card = { version: rulesVersion(world.fighters[0]), key: myKey(), made: mine };
+  room = new Room(code, card, connect, {
+    status: (status) => lobby.reflect(status),
+    paired(host, returning) {
+      const now = performance.now();
+      const send = (message: Message) => room?.send(message);
+      // Someone who reloaded finds the match as they left it.
+      if (returning && session instanceof HostSession && host) return session.resume(now);
+      play(host ? new HostSession(match, send, now) : new GuestSession(match, send, now));
+      lobby.hide();
+      menu.hide();
+      touch.buzz(80);
+    },
+    message: (message) => session?.receive(message, performance.now()),
+  });
+  void room.open();
+  showInUrl(code);
+  lobby.show(linkTo(code), mine);
+  lobby.reflect(room.status);
+};
+const leaveRoom = () => {
+  room?.close();
+  room = null;
+  showInUrl(null);
+  if (session) play(null);
+};
+const settled = () => {
+  const open = menu.open || lobby.open;
+  input.enable(!open);
+  touch.reset();
+  if (open) document.exitPointerLock?.();
+  else if (!touch.active) input.capture();
+};
+const lobby = new Lobby({ onChange: settled, leave: leaveRoom, renew: () => enterRoom(myRoom(true)) });
+// Phones freeze a page that is out of sight, and its connections with it.
+let hiddenAt = 0;
+const refresh = () => {
+  if (document.hidden) hiddenAt = performance.now();
+  else if (room && !room.alive && performance.now() - hiddenAt > 5000) void room.open();
+};
+document.addEventListener('visibilitychange', refresh);
+addEventListener('online', () => room && !room.alive && void room.open());
+setInterval(() => room?.tick(), 500);
+
 const menu = new PauseMenu({
   rematch,
   setMode,
   toggleLock,
-  onChange(open) {
-    input.enable(!open);
-    touch.reset();
-    if (open) document.exitPointerLock?.();
-    else if (!touch.active) input.capture();
-  },
+  learn,
+  invite: () => enterRoom(room?.code ?? myRoom()),
+  covered: () => lobby.open || coach.asking,
+  leaveMatch: leaveRoom,
+  onChange: settled,
 });
 const touch = new TouchControls(
   input,
@@ -77,15 +168,17 @@ const touch = new TouchControls(
   {
     pause: () => menu.show(),
     rematch,
-    mustDash() {
-      const [me, foe] = world.fighters;
-      const caught = me.state === 'hit' || me.state === 'launched';
-      const chasing = me.chaseReady || me.linkWait || me.linkAge >= 0;
-      return caught || chasing || (foe.exposed && me.pos.distanceTo(foe.pos) < MOVE.dodgeRange);
-    },
   },
 );
 touch.detect();
+const coach = new Coach(skipLesson, (yes) => {
+  if (yes) learn('all');
+  if (!touch.active) input.capture();
+});
+const invited = roomInUrl();
+// Someone following an invitation came to play, not to be asked about lessons.
+if (invited) enterRoom(invited);
+else coach.welcome();
 
 const resize = () => {
   renderer.setSize(innerWidth, innerHeight);
@@ -99,8 +192,6 @@ addEventListener('keydown', () => sfx.unlock());
 resize();
 showMode();
 
-/** Seconds of slow motion left, after counters and knockouts. */
-let slowmo = 0;
 
 const present = (event: SimEvent) => {
   const { pos, dir, power, who } = event;
@@ -271,12 +362,11 @@ const present = (event: SimEvent) => {
   }
 };
 
-const NAMES = ['KAI', 'RUKA'];
 const announce = ({ type, who }: Cue) => {
   if (type === 'round') {
     for (const view of views) view.animator.atEase();
     const { from, distance } = faceOff();
-    chase.cut(FACE_OFF, from, distance, 0.5);
+    chase.cut(FACE_OFF, from + seat * Math.PI, distance, 0.5);
     hud.announce(match.lastRound ? 'FINAL ROUND' : `ROUND ${match.round}`, '#fff', match.introFrames / 60 - 0.2);
   } else if (type === 'fight') {
     for (const view of views) view.animator.ready();
@@ -295,23 +385,38 @@ const film = (dt: number) => {
     // Swings from the side round to behind the player.
     const t = Math.min(1, match.frame / match.introFrames);
     const { from, distance } = faceOff();
-    chase.shot(FACE_OFF, from + (0.4 - from) * easeInOut(t), distance, 0.5, dt);
+    chase.shot(FACE_OFF, from + (0.4 - from) * easeInOut(t) + seat * Math.PI, distance, 0.5, dt);
   } else if (match.phase !== 'fight' && match.winner >= 0 && slowmo <= 0) {
     const winner = world.fighters[match.winner];
     // From the front and slightly below, drifting round them.
     const drift = match.phase === 'won' ? 0.35 + Math.min(1.2, match.frame * 0.0012) : 0.35;
     chase.shot(centerOf(views[match.winner].position).setY(views[match.winner].position.y + 1.85), winner.yaw + Math.PI + drift, 4.4, -0.75, dt);
-  } else chase.update(views[0].position, views[1].position, input.locked, world.fighters[0], dt);
+  } else chase.update(views[seat].position, views[1 - seat].position, input.locked, world.fighters[seat], dt);
 };
 
+/** Plays one step. False while the tutorial holds time still for the player. */
 const tick = () => {
-  const [me, foe] = world.fighters;
+  const me = world.fighters[seat];
+  const foe = world.fighters[1 - seat];
   const player = input.intent(chase.yaw, chase.slope(me.pos, foe.pos, input.locked));
-  match.step([player, ai.think(foe, me)]);
+  if (session) {
+    const moved = session.tick(player, performance.now());
+    input.flush();
+    for (const event of session.takeEvents()) present(event);
+    for (const cue of session.takeCues()) announce(cue);
+    return moved;
+  }
+  if (tutorial.active && tutorial.waits(player)) {
+    input.flush();
+    return false;
+  }
+  match.step([player, tutorial.active ? tutorial.play(player) : ai.think(foe, me)]);
   input.flush();
+  if (tutorial.active) tutorial.watch(world.events, player);
   for (const event of world.events) present(event);
   world.events.length = 0;
   for (const cue of match.cues.splice(0)) announce(cue);
+  return true;
 };
 
 const commands = () => {
@@ -319,22 +424,29 @@ const commands = () => {
   for (const [code, mode] of Object.entries(MODES)) {
     if (input.take(code)) setMode(mode);
   }
-  if (input.take('Enter')) rematch();
+  if (input.take('Enter')) {
+    if (tutorial.active) skipLesson();
+    else rematch();
+  }
 };
 
+const away = document.querySelector<HTMLElement>('#away')!;
 let previous = performance.now();
 let accumulator = 0;
+/** The tutorial is waiting for a press. */
+let held = false;
 
 renderer.setAnimationLoop((now: number) => {
   resolution.update((now - previous) / 1000);
   const dt = Math.min(0.05, Math.max(0, (now - previous) / 1000));
   previous = now;
-  if (menu.open) {
+  if (!session && (menu.open || coach.asking || lobby.open)) {
     renderer.render(scene, chase.camera);
     return;
   }
   slowmo = Math.max(0, slowmo - dt);
-  const scale = slowmo > 0 ? 0.35 : 1;
+  const pace = tutorial.active ? tutorial.pace : 1;
+  const scale = slowmo > 0 ? Math.min(0.35, pace) : pace;
 
   commands();
   chase.turn(input.mouseX, input.mouseY, input.locked);
@@ -342,36 +454,50 @@ renderer.setAnimationLoop((now: number) => {
 
   accumulator += dt * scale;
   while (accumulator >= DT) {
-    tick();
+    if (!tick()) {
+      accumulator = DT;
+      held = true;
+      break;
+    }
+    held = false;
     accumulator -= DT;
   }
 
-  const alpha = accumulator / DT;
-  const frozen = world.hitstop > 0;
+  const alpha = Math.min(1, accumulator / DT);
+  const frozen = world.hitstop > 0 || held;
+  session?.settle(dt);
   world.fighters.forEach((f, i) => {
     views[i].animator.victorious = i === match.winner && slowmo <= 0;
     const struck = f.state === 'hit' || f.state === 'launched' || f.state === 'blockstun' || f.state === 'stagger' || f.state === 'ko';
     // Animation holds still during hitstop so the contact pose registers.
-    views[i].update(f, frozen ? 1 : alpha, frozen ? 0.0001 : dt * scale, frozen && struck, effects);
+    // Online, corrections are eased into rather than jumped to.
+    const offset = session?.offsets[i];
+    if (offset) f.prevPos.add(offset);
+    if (offset) f.pos.add(offset);
+    views[i].update(f, frozen ? 1 : alpha, frozen ? 0.0001 : dt * scale, world.hitstop > 0 && struck, effects);
+    if (offset) f.prevPos.sub(offset);
+    if (offset) f.pos.sub(offset);
     if (views[i].stepped) sfx.step(Math.min(1, f.vel.length() / 16), hearFrom(chase.camera, f.pos));
   });
   // Closes on the opponent while a chase can be linked, and turns gold when it is time.
-  const [me] = world.fighters;
+  const me = world.fighters[seat];
   if (me.linkAge >= 0) {
     const open = linkOpen(me.linkAge, me.loops);
     const left = Math.max(0, LINK.opensAt - me.linkAge - (frozen ? 0 : alpha));
-    const center = centerOf(views[1].position);
+    const center = centerOf(views[1 - seat].position);
     effects.timing(center, chase.camera.position.clone().sub(center), open ? 0xffc21a : 0xffffff, 0.75 + left * 0.09);
   }
   effects.update(dt * (frozen ? 0.3 : scale));
   film(dt);
   // The shadow covers the area around the player only, which keeps it sharp and cheap.
-  sun.target.position.copy(views[0].position).setY(0);
+  sun.target.position.copy(views[seat].position).setY(0);
   sun.position.copy(sun.target.position).add(sunOffset);
-  hud.update(match, dt);
-  touch.prompt(hud.prompt);
+  hud.update(match, seat, dt);
+  away.hidden = !session?.waiting(performance.now());
+  coach.update(tutorial);
+  touch.prompt(tutorial.active ? tutorial.step.keys : hud.prompt);
   touch.offerRematch(match.phase === 'won');
   renderer.render(scene, chase.camera);
 });
 
-if (import.meta.env.DEV) Object.assign(window, { game: { match, world, ai, input, chase, views, renderer, scene, sfx } });
+if (import.meta.env.DEV) Object.assign(window, { game: { online: () => ({ session, room }), tutorial, match, world, ai, input, chase, views, renderer, scene, sfx } });

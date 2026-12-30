@@ -16,19 +16,27 @@ Press Esc (or P) to pause; the menu lists every control and sets the opponent. K
 
 Run `npm run dev:phone` and open the "Network" address it prints on a phone on the same Wi-Fi. While it runs, anyone on that network can open the game. It plays upright or sideways. The touch controls appear by themselves, and the pause menu lists them.
 
+## Play a friend
+
+"Play a friend" in the pause menu gives you a link to share. It is yours for good: the room is only a code in the link, so there is nothing on a server to expire. Whenever both of you have it open, the fight starts by itself, and a reload brings you back to it.
+
+The two browsers talk to each other directly, through [Trystero](https://github.com/dmotz/trystero). Public relays pass on the first introduction, encrypted. Some strict networks block direct connections; switching between Wi-Fi and mobile data usually helps. Whoever made the link runs the match, and the other side plays ahead and is corrected smoothly.
+
+## Touch controls
+
 | Touch | What it does |
 | --- | --- |
 | Left thumb | Move |
 | Light, Heavy, Guard | Tap, or hold Guard |
-| Jump / Dash, stick at rest | Jump, hold for height. Again in the air to fly, then hold to climb |
-| Jump / Dash, stick pushed | Dash that way, hold to sprint or boost. Swipe up during it to leap |
-| Jump / Dash, swipe down | Sink; a quick flick dives |
+| Jump | Hold for height. Again in the air to fly, then hold to climb |
+| Jump, swipe down | Sink; a quick flick dives |
+| Dash | Goes where the stick points, or at the opponent. Hold to sprint or boost |
 | Heavy, swipe down | Aims a toss into the ground |
-| Slide from Jump / Dash onto Light or Heavy | Rush attack, from the side the stick points |
+| Slide from Dash onto Light or Heavy | Rush attack, from the side the stick points |
 
-A button glows when it is the moment to press it: Heavy to toss, Jump / Dash to chase.
+A button glows when it is the moment to press it: Heavy to toss, Dash to chase.
 
-When only a dash makes sense, such as dodging a strike, escaping a combo or chasing a toss, the button dashes even with the stick at rest.
+The tutorial teaches every move on a dummy, one button at a time: "Learn" in the pause menu, or the question on a first visit. "Chase and gold circle" starts at the toss. Time stops until the right button is pressed, then each repetition runs faster.
 
 ## Movement
 

@@ -33,6 +33,16 @@ export class Match {
     this.begin();
   }
 
+  /** Straight into an open-ended bout with no rounds, for the tutorial. */
+  practice() {
+    this.wins = [0, 0];
+    this.round = 1;
+    this.winner = -1;
+    this.cues = [];
+    this.world.reset();
+    this.enter('fight');
+  }
+
   get introFrames() {
     return this.round === 1 && this.wins[0] + this.wins[1] === 0 ? MATCH.intro : MATCH.shortIntro;
   }
