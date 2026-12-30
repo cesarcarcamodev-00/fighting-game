@@ -14,7 +14,7 @@ import { AdaptiveResolution } from './render/resolution';
 import { Ai, type AiMode } from './sim/ai';
 import type { SimEvent } from './sim/types';
 import { Match, type Cue } from './sim/match';
-import { CHASE_LESSON, type Words } from './tutorial/lessons';
+import { ADVANCED, BASICS, CHASE_LESSON, type Words } from './tutorial/lessons';
 import { Tutorial } from './tutorial/tutorial';
 import { isMine, linkTo, myKey, myRoom, roomInUrl, showInUrl } from './net/link';
 import { Room } from './net/room';
@@ -24,7 +24,7 @@ import { connect } from './net/wire';
 import { Lobby } from './ui/lobby';
 import { Coach } from './ui/coach';
 import { Hud } from './ui/hud';
-import { PauseMenu } from './ui/menu';
+import { PauseMenu, type Part } from './ui/menu';
 
 const renderer = new WebGLRenderer({ antialias: true });
 const resolution = new AdaptiveResolution(renderer);
@@ -71,16 +71,16 @@ const toggleLock = () => {
   input.locked = !input.locked;
   showMode();
 };
-const TOUCH_WORDS: Words = { move: 'Push the stick', jump: 'Jump', dash: 'Dash', light: 'Light', heavy: 'Heavy', guard: 'Guard', rush: 'Press Dash and slide onto Light or Heavy' };
+const TOUCH_WORDS: Words = { move: 'Push the left stick', jump: 'Jump', dash: 'Dash', light: 'Light', heavy: 'Heavy', guard: 'Guard', rush: 'Press Dash and slide onto Light or Heavy' };
 const KEY_WORDS: Words = { move: 'Hold W, A, S or D', jump: 'Space', dash: 'Shift', light: 'Left click', heavy: 'Right click', guard: 'F', rush: 'Shift, then a click while dashing' };
 const tutorial = new Tutorial(world, () => (touch.active ? TOUCH_WORDS : KEY_WORDS));
-const learn = (part: 'all' | 'chase') => {
+const learn = (part: Part) => {
   match.practice();
-  tutorial.begin(part === 'chase' ? CHASE_LESSON : 0);
+  if (part === 'advanced') tutorial.begin(ADVANCED);
+  else tutorial.begin(BASICS, part === 'chase' ? CHASE_LESSON : 0);
   for (const view of views) view.animator.ready();
   slowmo = 0;
 };
-const skipLesson = () => (tutorial.finished ? rematch() : tutorial.next());
 const rematch = () => {
   if (session) return session.rematch();
   tutorial.stop();
@@ -171,9 +171,13 @@ const touch = new TouchControls(
   },
 );
 touch.detect();
-const coach = new Coach(skipLesson, (yes) => {
-  if (yes) learn('all');
-  if (!touch.active) input.capture();
+const coach = new Coach({
+  go: () => (tutorial.finished ? rematch() : tutorial.start()),
+  skip: () => (tutorial.finished ? learn('advanced') : tutorial.next()),
+  answer(yes) {
+    if (yes) learn('basics');
+    if (!touch.active) input.capture();
+  },
 });
 const invited = roomInUrl();
 // Someone following an invitation came to play, not to be asked about lessons.
@@ -425,8 +429,10 @@ const commands = () => {
     if (input.take(code)) setMode(mode);
   }
   if (input.take('Enter')) {
-    if (tutorial.active) skipLesson();
-    else rematch();
+    if (!tutorial.active) rematch();
+    else if (!tutorial.briefing) tutorial.next();
+    else if (tutorial.finished) rematch();
+    else tutorial.start();
   }
 };
 
@@ -494,8 +500,8 @@ renderer.setAnimationLoop((now: number) => {
   sun.position.copy(sun.target.position).add(sunOffset);
   hud.update(match, seat, dt);
   away.hidden = !session?.waiting(performance.now());
-  coach.update(tutorial);
-  touch.prompt(tutorial.active ? tutorial.step.keys : hud.prompt);
+  coach.update(tutorial, !touch.active);
+  touch.prompt(!tutorial.active ? hud.prompt : tutorial.briefing ? [] : tutorial.step.keys);
   touch.offerRematch(match.phase === 'won');
   renderer.render(scene, chase.camera);
 });

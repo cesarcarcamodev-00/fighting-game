@@ -67,15 +67,24 @@
         #again { bottom: 38%; }
         #call { padding: 0 16px; box-sizing: border-box; }
       }
-      #coach { position: fixed; left: 50%; top: 84px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: min(560px, calc(100% - 24px)); box-sizing: border-box; padding: 10px 14px; border-radius: 10px; border: 2px solid #fff3; background: #0b0e13c9; }
-      #coach div { flex: 1; min-width: 0; }
-      #coach small, #coach b, #coach span { display: block; }
-      #coach small { font-size: 12px; opacity: 0.8; }
-      #coach b { font-size: 19px; line-height: 1.25; margin: 3px 0; }
-      #coach span { min-height: 1.3em; font-size: 13px; color: #ffb199; }
-      #coach i { font-style: normal; color: #ffd23f; letter-spacing: 2px; margin-left: 6px; }
-      #coach.now { border-color: #ffd23f; } #coach.now b { color: #ffd23f; }
-      #skip { min-width: 60px; min-height: 44px; padding: 0 12px; border: 1px solid #fff4; border-radius: 8px; background: #ffffff1a; color: #fff; font: 600 14px system-ui; }
+      #coach { position: fixed; left: 50%; top: 84px; transform: translateX(-50%); width: min(600px, calc(100% - 24px)); box-sizing: border-box; padding: 12px 14px; border-radius: 12px; border: 2px solid #fff3; background: #0b0e13d9; text-align: center; }
+      #coach small { display: block; font-size: 13px; opacity: 0.85; }
+      #coach p { display: none; margin: 10px 0 16px; font-size: 18px; line-height: 1.5; }
+      #coach ol { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 9px 0; padding: 0; list-style: none; }
+      #coach li { padding: 5px 10px; border: 2px solid #fff4; border-radius: 999px; font: 700 14px system-ui; }
+      #coach li.done { border-color: #3fbf7f; color: #7fe3ad; } #coach li.done::before { content: '✓ '; }
+      #coach li.next { border-color: #ffd23f; background: #ffd23f; color: #14161a; }
+      #coach b { display: block; font-size: 20px; line-height: 1.3; }
+      #coach.now b { color: #ffd23f; } #coach.now { border-color: #ffd23f; }
+      #coach span { display: block; min-height: 1.35em; font-size: 14px; color: #ffb199; }
+      #coach button { min-height: 48px; padding: 0 22px; border: 1px solid #fff4; border-radius: 8px; background: #ffffff1a; color: #fff; font: 700 16px system-ui; cursor: pointer; }
+      #coach #coach-go { background: #ffd23f; color: #14161a; border-color: #ffd23f; min-width: 150px; }
+      #coach:not(.briefing) #coach-skip { position: absolute; right: 8px; top: 6px; min-height: 32px; padding: 0 10px; font-size: 13px; }
+      /* Being read: larger, in the middle, and nothing moves. */
+      #coach.briefing { top: 50%; transform: translate(-50%, -50%); padding: 22px 18px; background: #0b0e13f2; z-index: 1; }
+      #coach.briefing p { display: block; } #coach.briefing b, #coach.briefing span { display: none; }
+      #coach.briefing small { font-size: 16px; font-weight: 700; color: #ffd23f; opacity: 1; }
+      #coach.briefing ol { margin-bottom: 18px; }
       body.tutorial #call, body.tutorial #combo, body.tutorial .wins { display: none; }
       #stick .base.cue { border-color: #ffd23f; box-shadow: 0 0 16px 3px #ffd23fb0; opacity: 1; }
       #welcome { position: fixed; inset: 0; display: grid; place-items: center; background: #0b0e13b0; }
@@ -101,7 +110,13 @@
       #away { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); padding: 12px 20px; border-radius: 8px; background: #0b0e13e6; font-weight: 700; text-align: center; }
       body.online .offline-only, body:not(.online) .online-only { display: none !important; }
       /* Short screens: the card sits under the bars without covering the fight. */
-      @media (max-height: 480px) { #coach { top: 60px; padding: 4px 12px; width: min(440px, calc(100% - 24px)); } #coach b { font-size: 16px; margin: 0; } }
+      @media (max-height: 480px) {
+        #coach:not(.briefing) { top: 78px; padding: 5px 8px; width: min(540px, calc(100% - 140px)); }
+        #coach:not(.briefing) #coach-skip { right: -64px; top: 0; min-height: 40px; background: #0b0e13d9; }
+        #coach:not(.briefing) ol { margin: 4px 0 2px; } #coach:not(.briefing) li { padding: 2px 8px; font-size: 13px; }
+        #coach:not(.briefing) b { font-size: 16px; } #coach:not(.briefing) span:empty { display: none; }
+        #coach.briefing { padding: 14px 18px; } #coach.briefing p { margin: 6px 0 10px; font-size: 16px; line-height: 1.4; }
+      }
       body.touch #mode { display: none; }
       body.touch #menu { background: #0b0e13f7; }
       body.touch #call { font-size: 34px; }
@@ -130,9 +145,13 @@
       <button id="again" hidden>Rematch</button>
     </div>
     <div id="coach" hidden>
-      <div aria-live="polite"><small></small><b></b><span></span></div>
-      <i class="reps"></i>
-      <button id="skip">Skip</button>
+      <small></small>
+      <p></p>
+      <ol aria-label="Steps"></ol>
+      <b aria-live="polite"></b>
+      <span></span>
+      <button id="coach-go">Start</button>
+      <button id="coach-skip">Skip</button>
     </div>
     <div id="away" hidden>Waiting for your friend to come back…</div>
     <div id="lobby" role="dialog" aria-modal="true" aria-label="Play a friend" hidden>
@@ -157,7 +176,7 @@
     <div id="welcome" role="dialog" aria-modal="true" aria-label="Welcome" hidden>
       <div>
         <h1>FIRST TIME?</h1>
-        <p>Learn every move on a dummy, one button at a time.</p>
+        <p>Five short lessons on a dummy. Time waits for you.</p>
         <button id="welcome-learn">Start the tutorial</button>
         <button id="welcome-fight">Just fight</button>
       </div>
@@ -175,8 +194,9 @@
         </div>
         <div class="row offline-only">
           <span>Learn</span>
-          <button data-learn="all">Full tutorial</button>
+          <button data-learn="basics">Tutorial</button>
           <button data-learn="chase">Chase and gold circle</button>
+          <button data-learn="advanced">Advanced moves</button>
         </div>
         <div class="row offline-only">
           <span>Opponent</span>
@@ -253,7 +273,7 @@
             <dl>
               <dt>Yellow bar</dt><dd>Landed heavies steal it and blocking loses it. When it is empty you are wide open</dd>
               <dt>Esc, P</dt><dd>Pause</dd>
-              <dt>Enter</dt><dd>Rematch, or skip a tutorial lesson</dd>
+              <dt>Enter</dt><dd>Rematch. In the tutorial: start or skip a lesson</dd>
               <dt>Tab</dt><dd>Lock-on</dd>
               <dt>1, 2, 3</dt><dd>Opponent: dummy, sparring, full fight</dd>
             </dl>

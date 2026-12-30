@@ -214,6 +214,9 @@ export const CHASE = {
   maxFrames: 22,
   /** Gap left between the two on arrival. */
   distance: 1.4,
+  /** How firmly the chaser is drawn back to that gap between blows, per second, and the most speed it adds. */
+  pull: 14,
+  pullSpeed: 26,
   /** Frames the opponent hangs in the air once caught, and in which a follow-up can start. */
   hang: 30,
   /** Frame of a toss from which the victim can dash or guard out of it. */

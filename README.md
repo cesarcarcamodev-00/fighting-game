@@ -36,7 +36,7 @@ The two browsers talk to each other directly, through [Trystero](https://github.
 
 A button glows when it is the moment to press it: Heavy to toss, Dash to chase.
 
-The tutorial teaches every move on a dummy, one button at a time: "Learn" in the pause menu, or the question on a first visit. "Chase and gold circle" starts at the toss. Time stops until the right button is pressed, then each repetition runs faster.
+The tutorial has five short lessons on a dummy. Each explains itself and waits for "Start", shows the whole sequence, and stops time until the right button is pressed. "Chase and gold circle" jumps to the combo part, and "Advanced moves" holds the rest. They are under "Learn" in the pause menu, and offered on a first visit.
 
 ## Movement
 

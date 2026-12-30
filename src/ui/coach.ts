@@ -1,27 +1,40 @@
-import { LESSONS } from '../tutorial/lessons';
+import { ADVANCED } from '../tutorial/lessons';
 import type { Tutorial } from '../tutorial/tutorial';
 
 const SEEN = 'skybreak.tutorial';
 
-/** The tutorial's card, and the question asked on a first visit. */
+export interface CoachActions {
+  /** The main button: start the lesson, or go and fight at the end. */
+  go(): void;
+  /** The other one: skip the lesson, or on to the advanced course. */
+  skip(): void;
+  /** Answer to the question asked on a first visit. */
+  answer(learn: boolean): void;
+}
+
+/** The tutorial's card: an explanation that waits to be read, then the steps to follow. */
 export class Coach {
   /** Asking a new player whether to learn first. */
   asking = false;
   private card = document.querySelector<HTMLElement>('#coach')!;
   private title = document.querySelector<HTMLElement>('#coach small')!;
+  private intro = document.querySelector<HTMLElement>('#coach p')!;
+  private row = document.querySelector<HTMLElement>('#coach ol')!;
   private say = document.querySelector<HTMLElement>('#coach b')!;
   private note = document.querySelector<HTMLElement>('#coach span')!;
-  private reps = document.querySelector<HTMLElement>('#coach .reps')!;
-  private skip = document.querySelector<HTMLElement>('#skip')!;
+  private go = document.querySelector<HTMLElement>('#coach-go')!;
+  private skip = document.querySelector<HTMLElement>('#coach-skip')!;
   private question = document.querySelector<HTMLElement>('#welcome')!;
+  private names = '';
 
-  constructor(
-    onSkip: () => void,
-    private onAnswer: (learn: boolean) => void,
-  ) {
+  constructor(private actions: CoachActions) {
+    this.go.addEventListener('click', () => {
+      this.go.blur();
+      actions.go();
+    });
     this.skip.addEventListener('click', () => {
       this.skip.blur();
-      onSkip();
+      actions.skip();
     });
     document.querySelector('#welcome-learn')!.addEventListener('click', () => this.answer(true));
     document.querySelector('#welcome-fight')!.addEventListener('click', () => this.answer(false));
@@ -39,20 +52,47 @@ export class Coach {
     this.question.hidden = false;
   }
 
-  update(tutorial: Tutorial) {
-    this.card.hidden = !tutorial.active;
-    document.body.classList.toggle('tutorial', tutorial.active);
-    if (!tutorial.active) return;
-    const { finished, index, lesson, reps, note, step } = tutorial;
+  update(tutorial: Tutorial, keyboard: boolean) {
+    const { active, finished, briefing, index, course, lesson, reps, goal, note, step } = tutorial;
+    this.card.hidden = !active;
+    document.body.classList.toggle('tutorial', active);
+    if (!active) return;
+    const w = tutorial.words();
     const set = (node: HTMLElement, text: string) => {
       if (node.textContent !== text) node.textContent = text;
     };
-    set(this.title, finished ? 'Tutorial complete. Practise as long as you like' : `${index + 1}/${LESSONS.length}  ·  ${lesson.title}`);
+    const advanced = course === ADVANCED;
+    this.card.classList.toggle('briefing', briefing);
+    this.card.classList.toggle('now', !briefing && !!step.now);
+    if (finished) {
+      set(this.title, 'All done');
+      set(this.intro, `You know how to fight. Remember: hit twice after every chase, then ${w.dash} on gold.`);
+    } else {
+      const count = goal > 1 && !briefing ? `  ·  try ${Math.min(goal, reps + 1)} of ${goal}` : '';
+      set(this.title, `${index + 1} of ${course.length}  ·  ${lesson.title}${count}`);
+      set(this.intro, lesson.intro(w));
+    }
+    this.steps(finished ? [] : lesson.row(w), briefing ? -1 : step.at);
     set(this.say, step.say);
     set(this.note, note);
-    set(this.reps, finished || lesson.goal < 2 ? '' : '●'.repeat(reps) + '○'.repeat(Math.max(0, lesson.goal - reps)));
-    set(this.skip, finished ? 'Fight!' : 'Skip');
-    this.card.classList.toggle('now', !!step.now);
+    const enter = keyboard ? '  (Enter)' : '';
+    set(this.go, (finished ? 'Fight!' : 'Start') + enter);
+    set(this.skip, finished ? 'Advanced moves' : 'Skip');
+    this.go.hidden = !briefing;
+    this.skip.hidden = finished && advanced;
+  }
+
+  /** The whole sequence, with what is done ticked and what is next marked. */
+  private steps(names: string[], at: number) {
+    const id = names.join('|');
+    if (id !== this.names) {
+      this.names = id;
+      this.row.replaceChildren(...names.map((name) => Object.assign(document.createElement('li'), { textContent: name })));
+    }
+    [...this.row.children].forEach((node, i) => {
+      node.classList.toggle('done', i < at);
+      node.classList.toggle('next', i === at);
+    });
   }
 
   private answer(learn: boolean) {
@@ -63,6 +103,6 @@ export class Coach {
     } catch {
       // Nothing to remember it with.
     }
-    this.onAnswer(learn);
+    this.actions.answer(learn);
   }
 }

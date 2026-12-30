@@ -1,20 +1,22 @@
-import { LINK, RESOURCES } from '../config/tuning';
+import { RESOURCES } from '../config/tuning';
 import { emptyIntent } from '../helpers/intent';
 import { flatDistance } from '../helpers/spatial';
 import type { Intent, SimEvent } from '../sim/types';
 import type { World } from '../sim/world';
-import { LESSONS, type Control, type Scene, type Step, type Words } from './lessons';
+import { BASICS, type Control, type Lesson, type Scene, type Step, type Words } from './lessons';
 
 /** Frames to enjoy a success before the next try or lesson. */
-const PRAISE = 55;
+const PRAISE = 80;
 /** Frames between a failed try and the next one. */
-const RETRY = 25;
+const RETRY = 50;
 /** Failed tries after which time stops for the player again. */
-const PATIENCE = 3;
-/** Frames of walking that count as one repetition. */
-const WALK = 40;
+const PATIENCE = 2;
+/** Frames of walking that count as having walked. */
+const WALK = 60;
 /** The dummy comes this close when a lesson needs it at hand. */
 const REACH = 2.6;
+/** Slowdown of the timing being taught while time also stops for the press, so what leads up to it can be seen. */
+const LEAD_IN = 0.35;
 
 const PRESS: Partial<Record<Control, (i: Intent) => boolean>> = {
   Space: (i) => i.jumpPressed,
@@ -27,10 +29,16 @@ const PRESS: Partial<Record<Control, (i: Intent) => boolean>> = {
 /** Teaches one move at a time on a dummy. No rendering and no clock of its own. */
 export class Tutorial {
   active = false;
+  course: readonly Lesson[] = BASICS;
   index = 0;
   reps = 0;
-  /** Why the last try failed. */
+  /** The explanation is up, and everything waits until the player has read it. */
+  briefing = false;
+  /** How the last try went. Stays up during the next one. */
   note = '';
+  /** What to tell the player. An instruction stays until there is a new one. */
+  step: Step = { at: 0, say: '', keys: [] };
+  private part = 0;
   private misses = 0;
   private walked = 0;
   private praise = 0;
@@ -41,71 +49,80 @@ export class Tutorial {
 
   constructor(
     private world: World,
-    private words: () => Words,
+    readonly words: () => Words,
   ) {}
 
   /** All lessons done; the dummy stays for free practice. */
   get finished() {
-    return this.index >= LESSONS.length;
+    return this.index >= this.course.length;
   }
 
   get lesson() {
-    return LESSONS[Math.min(this.index, LESSONS.length - 1)];
+    return this.course[Math.min(this.index, this.course.length - 1)];
   }
 
-  begin(index = 0) {
+  begin(course: readonly Lesson[], index = 0) {
     this.active = true;
+    this.course = course;
     this.enter(index);
   }
 
   stop() {
-    this.active = false;
+    this.active = this.briefing = false;
+  }
+
+  /** Read and understood. */
+  start() {
+    this.briefing = false;
   }
 
   next() {
     if (!this.finished) this.enter(this.index + 1);
   }
 
-  /** What to tell the player now. */
-  get step(): Step {
-    const w = this.words();
-    if (this.finished) return { say: `${w.light}, ${w.light}, ${w.heavy} → ${w.dash} → ${w.light}, ${w.light} → ${w.dash} on gold. Repeat!`, keys: [] };
-    if (this.praise > 0) return { say: this.reps >= this.lesson.goal ? 'Got it!' : 'Yes! Once more', keys: [] };
-    const step = this.lesson.step(this.scene);
-    return this.answered && step.say === this.answered ? { say: 'Good…', keys: [] } : step;
-  }
-
   /** Speed of play. */
   get pace() {
-    if (this.finished || this.praise > 0) return 1;
-    const pace = this.wanted;
-    // A lesson that stops still plays at full speed in between.
-    return pace > 0 && this.lesson.timing?.(this.scene) ? pace : 1;
+    if (this.finished || this.praise > 0 || !this.lesson.timing?.(this.scene)) return 1;
+    return this.wanted || LEAD_IN;
   }
 
   /** Should time stand still until the player presses what is asked? */
   waits(intent: Intent) {
-    if (this.finished || this.praise > 0 || !this.stops) this.answered = '';
-    if (this.finished || this.praise > 0 || !this.stops || this.world.hitstop > 0) return false;
-    const { now, keys, say } = this.lesson.step(this.scene);
-    if (!now || say !== this.answered) this.answered = '';
-    if (!now || this.answered) return false;
-    if (!keys.some((key) => PRESS[key]?.(intent))) return true;
-    this.answered = say;
+    if (this.briefing) return true;
+    if (this.finished || this.praise > 0) this.answered = '';
+    if (this.finished || this.praise > 0 || this.world.hitstop > 0) return false;
+    const step = this.lesson.step(this.scene);
+    if (!this.stops) {
+      this.once(step, intent);
+      return false;
+    }
+    if (!step?.now || step.say !== this.answered) this.answered = '';
+    if (this.answered) intent.dashPressed = intent.guardPressed = false;
+    if (!step?.now || this.answered) return false;
+    if (!step.keys.some((key) => PRESS[key]?.(intent))) {
+      this.step = step;
+      return true;
+    }
+    this.answered = step.say;
     return false;
+  }
+
+  /** One press is enough. A nervous second one would undo a guard, so it is dropped, here and where time stops. */
+  private once(step: Step | null, intent: Intent) {
+    if (step?.say !== this.answered) this.answered = '';
+    if (!step?.keys.some((key) => PRESS[key]?.(intent))) return;
+    if (this.answered) intent.dashPressed = intent.guardPressed = false;
+    else this.answered = step.say;
   }
 
   /** The dummy's move, after dropping any press of the player's that would spoil a guided try. */
   play(player: Intent): Intent {
     if (this.finished) return this.approach({});
     const s = this.scene;
-    const early = this.lesson.tooSoon?.(s) && (player.dashPressed || player.guardPressed);
-    if (early && this.stops) {
-      player.dashPressed = player.guardPressed = false;
-      this.note = 'Not yet…';
-    } else if (early) this.note = 'Too early. Wait for the button to light up';
-    // The ring closed on its own, just now.
-    else if (s.me.linkAge >= 0 && s.me.linkAge + 1 >= LINK.opensAt && !player.dashPressed) this.note = '';
+    if (this.lesson.tooSoon?.(s) && (player.dashPressed || player.guardPressed)) {
+      if (this.stops) player.dashPressed = player.guardPressed = false;
+      this.note = 'Too early. Wait until the button lights up.';
+    }
     if (this.praise > 0 || !this.lesson.dummy) return emptyIntent();
     return this.approach(this.lesson.dummy(s));
   }
@@ -121,30 +138,47 @@ export class Tutorial {
 
     if (this.praise > 0) {
       if (--this.praise > 0) return;
-      if (this.reps >= this.lesson.goal) this.enter(this.index + 1);
+      if (this.reps >= this.goal) this.enter(this.index + 1);
       else if (this.lesson.staged) this.stage();
       return;
     }
+    const { parts, walkFirst, passed, staged, failed } = this.lesson;
     const s = this.scene;
-    if (this.lesson.walk && Math.hypot(player.moveX, player.moveZ) > 0.3 && ++this.walked >= WALK) this.pass();
-    else if (events.some((e) => this.lesson.passed(e, s))) this.pass();
-    else if (this.lesson.staged) this.watchTry(events);
-    else if (events.some((e) => e.type === 'hit' && e.who === 0) && this.lesson.failed?.(s)) this.miss();
+    if (parts) {
+      const walking = walkFirst && this.part === 0;
+      if (walking ? Math.hypot(player.moveX, player.moveZ) > 0.3 && ++this.walked >= WALK : events.some(parts[this.part])) this.part++;
+      if (this.part >= parts.length) return this.pass();
+    } else if (events.some((e) => passed?.(e, s))) return this.pass();
+    else if (staged) this.watchTry(events);
+    else if (events.some((e) => e.type === 'hit' && e.who === 0) && failed?.(s)) this.miss('Not quite. Try again.');
+    this.refresh();
+  }
+
+  get goal() {
+    return this.lesson.paces.length;
   }
 
   private get scene(): Scene {
     const [me, foe] = this.world.fighters;
-    return { me, foe, reps: this.reps, words: this.words(), stops: this.stops };
+    return { me, foe, words: this.words(), stops: this.stops, at: this.part };
   }
 
   private get wanted() {
     const { paces } = this.lesson;
-    if (!paces) return 1;
     return this.misses >= PATIENCE ? 0 : paces[Math.min(this.reps, paces.length - 1)];
   }
 
+  /** Only the timing being taught is ever left running: the steps around it always wait. */
   private get stops() {
-    return this.wanted === 0;
+    const [me, foe] = this.world.fighters;
+    return this.wanted === 0 || !this.lesson.timing?.({ me, foe, words: this.words(), stops: false, at: this.part });
+  }
+
+  /** Keeps the last instruction up while it plays out, with its button dark and its step ticked. */
+  private refresh() {
+    const step = this.lesson.step(this.scene);
+    if (step && step.say !== this.answered) this.step = step;
+    else if (this.step.keys.length) this.step = { at: this.step.at + 1, say: this.step.say, keys: [] };
   }
 
   /** A staged try is over once the dummy is back on its feet. */
@@ -158,27 +192,29 @@ export class Tutorial {
     const busy = ['dash', 'boost', 'chase'].includes(me.state) || me.rushing;
     if (!busy && !['hit', 'launched', 'down', 'getup'].includes(foe.state) && me.combo === 0) {
       this.retry = RETRY;
-      if (!this.note) this.note = 'Too late. Try again';
-      this.miss();
+      this.miss('They got away. Try again.');
     }
   }
 
-  private miss() {
+  private miss(why: string) {
     this.misses++;
-    if (!this.note) this.note = 'Not quite. Try again';
+    // Being early is the more useful thing to know.
+    if (!this.note.startsWith('Too early')) this.note = why;
   }
 
   private pass() {
     this.reps++;
-    this.misses = this.walked = 0;
+    this.misses = 0;
+    this.praise = PRAISE;
     this.note = '';
-    this.praise = this.lesson.walk && this.reps < this.lesson.goal ? 0 : PRAISE;
+    this.step = { at: this.lesson.row(this.words()).length, say: this.reps < this.goal ? 'Yes! Once more. This time it will not wait' : 'Well done!', keys: [] };
   }
 
   private enter(index: number) {
     this.index = index;
-    this.reps = this.misses = this.walked = this.praise = 0;
+    this.reps = this.misses = this.walked = this.praise = this.part = 0;
     this.note = '';
+    this.briefing = true;
     this.stage();
   }
 
@@ -193,6 +229,7 @@ export class Tutorial {
       f.pos.set(0, 0, (i ? 1 : -1) * (gap / 2));
       f.prevPos.copy(f.pos);
     });
+    this.step = this.lesson.step(this.scene) ?? this.step;
   }
 
   /** Walks, or flies, up to the player, then does as told. */

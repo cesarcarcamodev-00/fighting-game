@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { ARENA, CHASE, COMBO, COUNTER, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, type MoveId } from '../config/tuning';
+import { AIR_MOVES, ARENA, CHASE, COMBO, COUNTER, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, type MoveId } from '../config/tuning';
 import { approachAt, planApproach, type Approach } from '../helpers/approach';
 import { linkOpen, linkWindow } from '../helpers/link';
 import { clamp, damp, easeSine, lerp, lerpAngle, wrapAngle, yawOf } from '../helpers/math';
@@ -8,6 +8,7 @@ import type { FighterState, Intent, SimEvent } from './types';
 
 /** How long an early press is remembered, so inputs never feel dropped. */
 const BUFFER = 9;
+const isAirMove = (move: MoveId) => (AIR_MOVES as readonly string[]).includes(move);
 
 export interface FighterHost {
   emit(event: SimEvent): void;
@@ -178,8 +179,10 @@ export class Fighter {
   readInput(intent: Intent) {
     this.wish.set(intent.moveX, 0, intent.moveZ);
     this.lift = (intent.rise ? 1 : 0) - (intent.descend ? 1 : 0);
-    if (intent.lightPressed) this.lightBuffer = BUFFER;
-    if (intent.heavyPressed) this.heavyBuffer = BUFFER;
+    // A blow asked for during a chase waits for the arrival.
+    const keep = this.state === 'chase' ? CHASE.maxFrames : BUFFER;
+    if (intent.lightPressed) this.lightBuffer = keep;
+    if (intent.heavyPressed) this.heavyBuffer = keep;
     if (intent.dashPressed) {
       this.dashBuffer = BUFFER;
       this.tryLink();
@@ -272,7 +275,9 @@ export class Fighter {
   private updateFree(intent: Intent, foe: Fighter) {
     const moving = Math.hypot(intent.moveX, intent.moveZ) > 0.1;
     if (this.tryJump(intent)) return;
-    this.locomote(intent, this.flying ? MOVE.flySpeed : this.grounded ? MOVE.runSpeed : MOVE.airSpeed);
+    // Having caught someone, the stick no longer drifts away from them.
+    if (this.pursuit > 0 && foe.tossed) this.cling(foe);
+    else this.locomote(intent, this.flying ? MOVE.flySpeed : this.grounded ? MOVE.runSpeed : MOVE.airSpeed);
 
     if (intent.lockOn) this.faceFoe(foe, 0.25);
     else if (moving) this.yaw = lerpAngle(this.yaw, yawOf(intent.moveX, intent.moveZ), 0.25);
@@ -404,6 +409,15 @@ export class Fighter {
     this.faceFoe(foe, 1);
     this.host.emit({ type: 'catch', pos: centerOf(this.pos), dir: forwardOf(this.yaw), power: 0.5, who: this.index });
     if (!this.tryAttack(foe)) this.setState('idle');
+  }
+
+  /** Moves with a caught opponent, drawn to striking distance on whichever side this fighter is. */
+  private cling(foe: Fighter) {
+    const side = new Vector3(this.pos.x - foe.pos.x, 0, this.pos.z - foe.pos.z);
+    if (side.length() < 0.3) side.copy(forwardOf(this.yaw)).negate();
+    const spot = foe.pos.clone().addScaledVector(side.normalize(), CHASE.distance);
+    spot.y = Math.max(spot.y, 0);
+    this.vel.copy(foe.vel).add(spot.sub(this.pos).multiplyScalar(CHASE.pull).clampLength(0, CHASE.pullSpeed));
   }
 
   private catchInAir() {
@@ -540,6 +554,8 @@ export class Fighter {
     this.hasHit = false;
     this.connected = false;
     this.setState('attack', spec.startup + spec.active + spec.recovery);
+    // They hang there until the blow arrives, unless they find a way out.
+    if (isAirMove(move) && foe.state === 'launched') foe.hang = Math.max(foe.hang, spec.startup + spec.active);
     this.approach = approach;
     if (approach) {
       this.jumpRising = false;
@@ -574,11 +590,15 @@ export class Fighter {
     const gap = flatDistance(this.pos, foe.pos);
     const rise = foe.pos.y - this.pos.y;
     const homing = gap < 9 && Math.abs(rise) < 4;
+    const chasing = isAirMove(this.move) && foe.tossed;
 
     if (this.approach && this.frame <= spec.startup) {
       this.followApproach(this.approach, foe);
       // A light rush can be a feint: out of one line and into another.
       if (!this.telegraph && this.frame <= RUSH.feintUntil && this.tryDash(intent, foe)) return;
+    } else if (chasing && this.frame <= spec.startup) {
+      this.faceFoe(foe, 0.6);
+      this.cling(foe);
     } else if (this.frame <= spec.startup) {
       if (homing) this.faceFoe(foe, 0.25);
       const step = homing && gap < spec.range * 0.6 ? 0 : Math.max(spec.lunge, this.carry);

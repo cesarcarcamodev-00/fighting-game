@@ -3,7 +3,7 @@ import { emptyIntent } from '../src/helpers/intent';
 import { linkOpen } from '../src/helpers/link';
 import { Match } from '../src/sim/match';
 import type { Intent } from '../src/sim/types';
-import { CHASE_LESSON, LESSONS, type Control } from '../src/tutorial/lessons';
+import { ADVANCED, BASICS, CHASE_LESSON, type Control } from '../src/tutorial/lessons';
 import { Tutorial } from '../src/tutorial/tutorial';
 
 const WORDS = { move: 'move', jump: 'jump', dash: 'dash', light: 'light', heavy: 'heavy', guard: 'guard', rush: 'rush' };
@@ -22,6 +22,7 @@ let stopped: number;
 /** One turn of the game loop. Returns whether time moved. */
 const turn = (press: Partial<Intent>) => {
   const player = { ...emptyIntent(), ...press };
+  if (tutorial.briefing) tutorial.start();
   if (tutorial.waits(player)) {
     stopped++;
     return false;
@@ -57,33 +58,69 @@ beforeEach(() => {
   stopped = 0;
 });
 
+const COURSES = [BASICS, ADVANCED];
+const ALL = COURSES.flatMap((course) => course.map((lesson, index) => ({ title: lesson.title, course, index })));
+const GOLD = BASICS.findIndex((l) => l.title === 'The gold circle');
+
 describe('tutorial', () => {
-  it.each(LESSONS.map((l, i) => [l.title, i] as const))('can be passed by doing what it says: %s', (_, index) => {
-    tutorial.begin(index);
-    expect(playUntil(() => tutorial.index > index, obey(3)), tutorial.step.say).toBe(true);
-    expect(match.phase).toBe('fight');
-  });
-
-  it.each([0, 1, 2, 5, 9])('accepts a press the moment a button lights up, or %i turns later', (delay) => {
-    for (let index = CHASE_LESSON; index < LESSONS.length; index++) {
-      if (!LESSONS[index].paces?.includes(0)) continue;
-      tutorial.begin(index);
-      expect(playUntil(() => tutorial.reps > 0 || tutorial.note !== '', obey(delay))).toBe(true);
-      expect(tutorial.note, LESSONS[index].title).toBe('');
+  it.each(ALL)('is passed cleanly by doing what it says: $title', ({ course, index }) => {
+    for (const delay of [0, 1, 4, 9]) {
+      tutorial.begin(course, index);
+      const player = obey(delay);
+      const over = () => tutorial.index > index;
+      // A slow player may miss once it speeds up, but always gets there.
+      expect(playUntil(() => over() || (delay < 2 && tutorial.note !== ''), player), tutorial.step.say).toBe(true);
+      if (delay < 2) expect(tutorial.note).toBe('');
+      expect(match.phase).toBe('fight');
     }
   });
 
-  it('never blames someone who presses as soon as a button lights up', () => {
-    for (let index = CHASE_LESSON; index < LESSONS.length; index++) {
-      tutorial.begin(index);
-      const player = obey(1);
-      expect(playUntil(() => tutorial.index > index || tutorial.note !== '', player)).toBe(true);
-      expect(tutorial.note, LESSONS[index].title).toBe('');
+  it('stays short', () => {
+    expect(BASICS.length).toBeLessThanOrEqual(5);
+    expect(BASICS.reduce((n, l) => n + l.paces.length, 0)).toBeLessThanOrEqual(7);
+  });
+
+  it.each(ALL)('waits to be read before anything moves: $title', ({ course, index }) => {
+    tutorial.begin(course, index);
+    const before = match.frame;
+    for (let i = 0; i < 600; i++) expect(tutorial.waits({ ...emptyIntent(), lightPressed: true, dashPressed: true })).toBe(true);
+    expect(match.frame).toBe(before);
+    tutorial.start();
+    expect(turn({})).toBe(true);
+  });
+
+  it.each(ALL)('never leaves the player without an instruction, or flashes one by: $title', ({ course, index }) => {
+    tutorial.begin(course, index);
+    const player = obey(1);
+    let shown = '';
+    let since = 0;
+    for (let i = 0; i < 4000 && tutorial.index === index; i++) {
+      turn(player());
+      const { say, keys, at } = tutorial.step;
+      expect(say).not.toBe('');
+      expect(at).toBeLessThanOrEqual(course[index].row(WORDS).length);
+      since += 1 / tutorial.pace;
+      if (say === shown) continue;
+      // One that asks for nothing has to be up long enough to read, unless a press replaced it.
+      if (shown && !keys.length) expect(since, shown + ' -> ' + say).toBeGreaterThan(3);
+      shown = say;
+      since = 0;
     }
+  });
+
+  it('ticks the steps off in order', () => {
+    tutorial.begin(BASICS, GOLD);
+    const player = obey(2);
+    const seen: number[] = [];
+    while (tutorial.reps === 0) {
+      turn(player());
+      if (tutorial.step.at !== seen.at(-1)) seen.push(tutorial.step.at);
+    }
+    expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
   });
 
   it('waits as long as it takes on gold, then links', () => {
-    tutorial.begin(LESSONS.findIndex((l) => l.title === 'The gold circle'));
+    tutorial.begin(BASICS, GOLD);
     const [me] = match.world.fighters;
     const player = obey(0);
     expect(playUntil(() => me.linkAge >= 0 && linkOpen(me.linkAge, 0), player)).toBe(true);
@@ -98,30 +135,69 @@ describe('tutorial', () => {
     expect(playUntil(() => tutorial.reps === 1, () => ({}), 60)).toBe(true);
   });
 
-  it('forgives an early press while it is still guiding', () => {
-    tutorial.begin(LESSONS.findIndex((l) => l.title === 'The gold circle'));
+  it('forgives an early press while it is still guiding, and says so', () => {
+    tutorial.begin(BASICS, GOLD);
     const [me] = match.world.fighters;
     playUntil(() => me.linkAge === 3, obey(0));
     turn({ dashPressed: true });
     expect(me.linkAge).toBe(4);
-    expect(tutorial.note).toBe('Not yet…');
+    expect(tutorial.note).toMatch(/^Too early/);
   });
 
-  it('starts guiding again after repeated misses', () => {
-    tutorial.begin(LESSONS.findIndex((l) => l.title === 'The gold circle'));
+  it('goes back to waiting after repeated misses', () => {
+    tutorial.begin(BASICS, GOLD);
     playUntil(() => tutorial.reps === 1, obey(0));
     stopped = 0;
     const [me] = match.world.fighters;
     const player = obey(0);
     // Never presses on the ring.
-    for (let i = 0; i < 6000 && !stopped; i++) turn(me.linkAge >= 0 ? {} : player());
+    let held = 0;
+    let missed = false;
+    for (let i = 0; i < 6000 && !held; i++) {
+      const ring = me.linkAge >= 0;
+      if (!turn(ring ? {} : player()) && ring) held++;
+      if (ring && !held) missed = true;
+    }
     expect(tutorial.reps).toBe(1);
-    expect(stopped).toBeGreaterThan(0);
+    expect(missed).toBe(true);
+    expect(held).toBeGreaterThan(0);
+  });
+
+  it('lets a slow player take their time over the combo on every try', () => {
+    tutorial.begin(BASICS, GOLD);
+    playUntil(() => tutorial.reps === 1, obey(0));
+    const [me] = match.world.fighters;
+    // Two seconds for each step, up to the ring.
+    expect(playUntil(() => me.linkAge >= 0, obey(120), 6000)).toBe(true);
+    expect(tutorial.note).toBe('');
+  });
+
+  it.each([
+    [BASICS, 'Stop their heavy'],
+    [ADVANCED, 'Vanish'],
+  ])('is not spoiled by tapping again: %#', (course, title) => {
+    for (const gap of [2, 4, 7]) {
+      tutorial.begin(course, course.findIndex((l) => l.title === title));
+      const goal = tutorial.goal;
+      let lit = false;
+      let since = 0;
+      let done = false;
+      for (let i = 0; i < 4000 && !done; i++) {
+        // Starts tapping when the button lights up, and keeps at it until the blow is over.
+        if (tutorial.step.keys.length) lit = true;
+        if (match.world.fighters[1].state !== 'attack') lit = false;
+        since = lit ? since + 1 : 0;
+        turn(lit && since % gap === 1 ? { ...PRESS.KeyF, ...PRESS.ShiftLeft, ...(title === 'Vanish' ? { guardPressed: false, guardHeld: false } : { dashPressed: false }) } : {});
+        done = tutorial.reps === goal;
+        expect(tutorial.note, `every ${gap}`).toBe('');
+      }
+      expect(done).toBe(true);
+    }
   });
 
   it('never knocks anyone out and ends in free practice', () => {
-    tutorial.begin(CHASE_LESSON);
-    for (let i = CHASE_LESSON; i < LESSONS.length; i++) tutorial.next();
+    tutorial.begin(BASICS, CHASE_LESSON);
+    for (let i = CHASE_LESSON; i < BASICS.length; i++) tutorial.next();
     expect(tutorial.finished).toBe(true);
     for (let i = 0; i < 1500; i++) turn(i % 3 ? {} : { lightPressed: true });
     expect(match.phase).toBe('fight');

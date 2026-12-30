@@ -1,13 +1,15 @@
 import type { AiMode } from '../sim/ai';
 
+/** Where to begin learning. */
+export type Part = 'basics' | 'chase' | 'advanced';
+
 export interface MenuActions {
   /** Called whenever the game stops or starts. */
   onChange(open: boolean): void;
   rematch(): void;
   setMode(mode: AiMode): void;
   toggleLock(): void;
-  /** Starts the tutorial, from the top or from the part about chasing. */
-  learn(part: 'all' | 'chase'): void;
+  learn(part: Part): void;
   invite(): void;
   /** Another screen is up, and let go of the mouse itself. */
   covered(): boolean;
@@ -54,7 +56,7 @@ export class PauseMenu {
     });
     for (const button of document.querySelectorAll<HTMLElement>('#menu [data-learn]')) {
       button.addEventListener('click', () => {
-        actions.learn(button.dataset.learn as 'all' | 'chase');
+        actions.learn(button.dataset.learn as Part);
         this.hide();
       });
     }

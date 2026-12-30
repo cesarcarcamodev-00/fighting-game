@@ -387,8 +387,8 @@ describe('aimed toss and chase', () => {
       worst = Math.max(worst, taken);
     }
     expect(totalChases).toBeGreaterThan(20);
-    // Five lights, the toss and the spike: the most one opening can be worth.
-    expect(worst).toBeLessThanOrEqual(43);
+    // A heavy opener, three lights, the toss, the knee and a heavy: the most one opening can be worth.
+    expect(worst).toBeLessThanOrEqual(46);
   });
 });
 
