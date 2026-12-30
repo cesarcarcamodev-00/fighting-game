@@ -102,6 +102,31 @@ export const MOVE = {
   diveSteer: 16,
 };
 
+/** Running on the sides of buildings, and leaving them. */
+export const WALL = {
+  /** Speed along the face. */
+  speed: 17,
+  /** Upward speed a run starts with. */
+  climb: 13,
+  /** Longest a run lasts. */
+  frames: 55,
+  /** Share of the stick that must point into a wall to run on it. */
+  into: 0.5,
+  /** Speed pressed into the face, which keeps the feet on it. */
+  press: 3,
+  jumpOut: 15,
+  jumpUp: 13,
+  /** Hop over the edge on reaching the roof. */
+  vault: 11,
+  /** Frames after a wall jump in which the stick cannot pull back. */
+  lock: 14,
+  /** Frames after leaving a wall in which a dash flies at the opponent. */
+  window: 50,
+  pounceSpeed: 38,
+  /** Longest such a dash lasts, which bounds its reach. */
+  pounceFrames: 34,
+};
+
 /** Attacks out of a dash, boost or dive: they curve round the target and land from the side they were heading. */
 export const RUSH = {
   /** Farthest a target can be when the rush begins. */

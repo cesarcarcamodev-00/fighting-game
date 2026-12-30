@@ -304,6 +304,9 @@ export class Animator {
         else if (f.grounded) this.run(f, dt, 0);
         else this.jumpArc(f);
         break;
+      case 'wallrun':
+        this.wallRun(f, dt);
+        break;
       case 'boost':
         if (f.grounded) this.run(f, dt, 1);
         else this.flight(f);
@@ -427,6 +430,17 @@ export class Animator {
     strideLegs(this.scratch, this.gait, this.stride);
     mixJoints(this.pose, this.scratch, LEGS, this.ride.weight);
     this.ride.height = hipHeight(this.gait, this.stride);
+  }
+
+  /** A sprint on a wall: the stride of the run, with the body laid out so the feet meet the face. */
+  private wallRun(f: Fighter, dt: number) {
+    const speed = f.vel.length();
+    this.local.set(0, 0, Math.max(speed, 9));
+    this.target.set(P.stance);
+    this.stepOut(f, dt, 1, 0);
+    const share = Math.abs(f.wallAlong);
+    const side = toLocal(f.wallNormal, f.yaw).x;
+    addJoint(this.target, 'root', -0.7 * (1 - share), 0, -side * 0.65 * share);
   }
 
   private jumpArc(f: Fighter) {

@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { AIR_MOVES, ARENA, CHASE, COMBO, COUNTER, CRASH, DELAY, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, type MoveId } from '../config/tuning';
+import { AIR_MOVES, ARENA, CHASE, CITY, COMBO, COUNTER, CRASH, DELAY, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, WALL, type MoveId } from '../config/tuning';
 import { approachAt, planApproach, type Approach } from '../helpers/approach';
 import { floorAt, pushOut, type Wall } from '../helpers/arena';
 import { SCRIPTS, type Spot } from '../helpers/grab';
@@ -107,6 +107,18 @@ export class Fighter {
   pursuit = 0;
   /** Climb minus sink held, for aiming a toss. */
   lift = 0;
+  /** Building whose face was touched on the last frame, or -1. */
+  private contact = -1;
+  /** Building already run on, which cannot be again before landing or jumping off another. */
+  private wallSpent = -1;
+  /** Points out of the wall being run on. */
+  readonly wallNormal = new Vector3();
+  /** -1..1 along the face; 0 runs straight up. */
+  wallAlong = 0;
+  /** Frames left in which a dash pounces, having just left a wall. */
+  offWall = 0;
+  /** The running dash flies at the opponent. */
+  pounce = false;
   readonly orbit = { side: 1, angle: 0, arc: 0, radius: 0, height: 0 };
   /** Direction held on the ground plane, for moves that pick a side. */
   readonly wish = new Vector3();
@@ -139,6 +151,10 @@ export class Fighter {
     this.grabScale = 1;
     this.recent = '';
     this.crashed = false;
+    this.contact = this.wallSpent = -1;
+    this.offWall = this.wallAlong = 0;
+    this.pounce = false;
+    this.wallNormal.set(0, 0, 0);
     this.setState('idle');
   }
 
@@ -251,6 +267,7 @@ export class Fighter {
     this.pursuit--;
     this.escapeAge++;
     this.escapeGap++;
+    this.offWall = Math.max(0, this.offWall - 1);
     if (this.linkAge >= 0 && ++this.linkAge >= LINK.window) this.linkAge = -1;
     if (this.state !== 'ko') this.gainStance(STANCE.regen);
 
@@ -260,6 +277,9 @@ export class Fighter {
         break;
       case 'dash':
         this.updateDash(intent, foe);
+        break;
+      case 'wallrun':
+        this.updateWallRun(intent, foe);
         break;
       case 'chase':
         this.updateChase(foe);
@@ -314,6 +334,12 @@ export class Fighter {
   private updateFree(intent: Intent, foe: Fighter) {
     const moving = Math.hypot(intent.moveX, intent.moveZ) > 0.1;
     if (this.tryJump(intent)) return;
+    // Just off a wall the jump carries itself, whatever is still held.
+    if (this.offWall > WALL.window - WALL.lock && !this.grounded && !this.flying) {
+      if (this.tryDash(intent, foe)) return;
+      this.tryAttack(foe);
+      return;
+    }
     // Having caught someone, the stick no longer drifts away from them.
     if (this.pursuit > 0 && foe.tossed) this.cling(foe);
     else this.locomote(intent, this.flying ? MOVE.flySpeed : this.grounded ? MOVE.runSpeed : MOVE.airSpeed);
@@ -470,6 +496,79 @@ export class Fighter {
     this.vel.multiplyScalar(0.12).setY(1);
   }
 
+  /** Starts a run if this wall is being pushed into, from the air or at a sprint. */
+  private tryWallRun(normal: Vector3, building: number) {
+    if (building < 0 || building === this.wallSpent || this.broken) return false;
+    const sprinting = this.state === 'boost' || this.state === 'dash';
+    const jumping = this.state === 'idle' && !this.grounded && !this.flying;
+    if (!sprinting && !jumping) return false;
+    const into = this.wish.dot(normal);
+    if (into > -WALL.into || this.pos.y > CITY[building].height - 2) return false;
+    const tangent = new Vector3(normal.z, 0, -normal.x);
+    let along = this.wish.dot(tangent);
+    if (Math.abs(along) < 0.35) along = 0;
+    this.wallNormal.copy(normal);
+    this.wallAlong = clamp(along * 1.3, -1, 1);
+    this.wallSpent = building;
+    this.grounded = false;
+    this.flying = false;
+    this.jumpRising = false;
+    this.dashBuffer = 0;
+    this.setState('wallrun', WALL.frames);
+    this.yaw = this.wallAlong === 0 ? yawOf(-normal.x, -normal.z) : yawOf(tangent.x * along, tangent.z * along);
+    this.moveOnWall();
+    this.host.emit({ type: 'dash', pos: centerOf(this.pos), dir: new Vector3(0, 1, 0), power: 0.5, who: this.index });
+    return true;
+  }
+
+  private moveOnWall() {
+    const { x, z } = this.wallNormal;
+    const run = this.wallAlong * WALL.speed;
+    const k = this.frame / WALL.frames;
+    const share = Math.abs(this.wallAlong);
+    // Straight up keeps climbing; along the face it arcs up and then comes down.
+    this.vel.set(z * run - x * WALL.press, WALL.climb * (1 - share * 0.55 - k * (0.65 + share * 0.45)), -x * run - z * WALL.press);
+  }
+
+  private updateWallRun(intent: Intent, foe: Fighter) {
+    if (this.jumpBuffer > 0) return this.wallJump();
+    this.offWall = WALL.window;
+    if (this.dashBuffer > 0) {
+      this.vel.copy(this.wallNormal).multiplyScalar(4);
+      this.tryDash(intent, foe);
+      return;
+    }
+    const height = this.contact >= 0 ? CITY[this.contact].height : CITY[this.wallSpent].height;
+    if (this.pos.y > height - 1 && this.vel.y > 0) {
+      // Over the edge and onto the roof.
+      this.vel.set(-this.wallNormal.x * 7, WALL.vault, -this.wallNormal.z * 7);
+      this.setState('idle');
+      return;
+    }
+    const letGo = this.frame > 6 && this.wish.dot(this.wallNormal) > WALL.into;
+    // Past the corner, down at the street, out of breath, or pulled away.
+    if (this.contact < 0 || this.grounded || letGo || this.frame >= this.duration) {
+      this.vel.set(this.vel.x * 0.6 + this.wallNormal.x * 4, this.vel.y, this.vel.z * 0.6 + this.wallNormal.z * 4);
+      this.setState('idle');
+      return;
+    }
+    this.moveOnWall();
+  }
+
+  /** Kicks off the face, carrying the run, and toward wherever the stick leads away from it. */
+  private wallJump() {
+    this.jumpBuffer = 0;
+    const normal = this.wallNormal;
+    const run = this.wallAlong * WALL.speed * 0.6;
+    const out = new Vector3(normal.x * WALL.jumpOut + normal.z * run, 0, normal.z * WALL.jumpOut - normal.x * run);
+    if (this.wish.dot(normal) > 0.2) out.addScaledVector(this.wish, WALL.jumpOut * 0.6);
+    this.vel.copy(out).setY(WALL.jumpUp);
+    this.yaw = yawOf(out.x, out.z);
+    this.offWall = WALL.window;
+    this.setState('idle');
+    this.host.emit({ type: 'jump', pos: this.pos.clone(), dir: out.clone().normalize(), power: 0.8, who: this.index });
+  }
+
   private tryDash(intent: Intent, foe: Fighter) {
     if (this.dashBuffer <= 0) return false;
     if (this.chaseReady && foe.state === 'launched') {
@@ -477,14 +576,18 @@ export class Fighter {
       return true;
     }
     this.dashBuffer = 0;
-    wishOf(intent, this.dashDir);
+    // Off a wall the dash goes straight for the opponent, up or down, and much farther.
+    const pounce = this.offWall > 0;
+    this.offWall = 0;
+    if (pounce) this.dashDir.subVectors(foe.pos, this.pos);
+    else wishOf(intent, this.dashDir);
     // With no direction held, a dash closes on the opponent, or dodges back from a blow on its way.
     if (this.dashDir.lengthSq() < 0.01) {
       this.dashDir.subVectors(foe.pos, this.pos);
       if (foe.exposed && this.dashDir.length() < MOVE.dodgeRange) this.dashDir.negate().setY(0);
     }
     // From the ground, only a clear upward aim leaves it.
-    if (this.grounded && this.dashDir.y < 0.35) this.dashDir.y = 0;
+    if (this.grounded && !pounce && this.dashDir.y < 0.35) this.dashDir.y = 0;
     if (this.dashDir.lengthSq() < 0.01) this.dashDir.copy(forwardOf(this.yaw));
     this.dashDir.normalize();
     if (this.dashDir.y > 0.2) this.grounded = false;
@@ -492,12 +595,16 @@ export class Fighter {
     this.vanishReady = this.dashGap > COUNTER.vanishLockout;
     this.dashGap = 0;
     this.jumpRising = false;
-    this.setState('dash', MOVE.dashFrames);
+    const reach = Math.ceil(((this.pos.distanceTo(foe.pos) - CHASE.distance) / WALL.pounceSpeed) * FPS);
+    this.setState('dash', pounce ? clamp(reach, MOVE.dashFrames, WALL.pounceFrames) : MOVE.dashFrames);
+    this.pounce = pounce;
+    if (pounce) this.flying = false;
     this.host.emit({ type: 'dash', pos: centerOf(this.pos), dir: this.dashDir.clone(), power: 0.4, who: this.index });
     return true;
   }
 
   private updateDash(intent: Intent, foe: Fighter) {
+    if (this.pounce) return this.updatePounce(intent, foe);
     const t = this.frame / this.duration;
     const wish = wishOf(intent);
     if (this.grounded) wish.y = 0;
@@ -518,6 +625,19 @@ export class Fighter {
       this.vel.multiplyScalar(0.6);
       this.setState('idle');
     }
+  }
+
+  private updatePounce(intent: Intent, foe: Fighter) {
+    const to = foe.pos.clone().sub(this.pos);
+    const arrived = to.length() <= CHASE.distance + 0.2;
+    if (!arrived) turnToward(this.dashDir, to.normalize(), MOVE.dashTurn * DT);
+    this.vel.copy(this.dashDir).multiplyScalar(arrived ? 0 : WALL.pounceSpeed);
+    this.faceFoe(foe, 0.5);
+    if (this.frame >= MOVE.dashStrikeAt && this.tryAttack(foe)) return;
+    if (this.frame > 3 && this.tryJump(intent)) return;
+    if (!arrived && this.frame < this.duration) return;
+    this.vel.multiplyScalar(0.2);
+    this.setState('idle');
   }
 
   /** Sprint on the ground, high-speed flight in the air: speed builds and the course bends. */
@@ -821,13 +941,14 @@ export class Fighter {
   }
 
   private integrate() {
-    const held = ['dash', 'chase', 'attack', 'dive', 'sidestep', 'launched', 'grab', 'grabbed'].includes(this.state);
+    const held = ['wallrun', 'dash', 'chase', 'attack', 'dive', 'sidestep', 'launched', 'grab', 'grabbed'].includes(this.state);
     if (!this.grounded && !this.flying && !held) {
       this.vel.y -= MOVE.gravity * (Math.abs(this.vel.y) < 3 ? MOVE.hangScale : 1) * DT;
     }
     this.pos.addScaledVector(this.vel, DT);
     this.pos.y = Math.min(this.pos.y, ARENA.ceiling);
     const wall = pushOut(this.host.city, this.pos, this.prevPos);
+    this.contact = wall ? wall.building : -1;
     if (wall) this.meet(wall);
 
     const floor = floorAt(this.host.city, this.pos.x, this.pos.z, this.prevPos.y);
@@ -854,7 +975,7 @@ export class Fighter {
     if ((this.state === 'launched' || this.state === 'ko') && speed >= CRASH.speed && !this.crashed) {
       this.crashed = true;
       this.host.crash(this, { normal, building }, speed);
-    } else this.vel.addScaledVector(normal, speed);
+    } else if (this.state !== 'wallrun' && !this.tryWallRun(normal, building)) this.vel.addScaledVector(normal, speed);
   }
 
   private touchDown() {
@@ -870,6 +991,8 @@ export class Fighter {
       return;
     }
     const dived = this.state === 'dive';
+    this.wallSpent = -1;
+    this.offWall = 0;
     this.grounded = true;
     this.flying = false;
     this.jumpRising = false;

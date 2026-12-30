@@ -31,6 +31,7 @@ export type FighterState =
   | 'idle'
   | 'dash'
   | 'chase'
+  | 'wallrun'
   | 'boost'
   | 'dive'
   | 'attack'
