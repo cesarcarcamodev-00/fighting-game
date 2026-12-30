@@ -60,10 +60,10 @@
       @media (orientation: portrait) {
         #stick .base { top: calc(100% - 140px); }
         #pads button { bottom: calc(var(--y) + 44px + env(safe-area-inset-bottom)); }
-        #pads [data-key='ShiftLeft'] { --x: 14px !important; --y: 66px !important; --d: 88px !important; }
-        #pads [data-key='KeyJ'] { --x: 98px !important; --y: 18px !important; --d: 80px !important; }
-        #pads [data-key='KeyK'] { --x: 92px !important; --y: 124px !important; --d: 78px !important; }
-        #pads [data-key='KeyF'] { --x: 12px !important; --y: 172px !important; --d: 70px !important; }
+        #pads [data-key='ShiftLeft'] { --x: 8px !important; --y: 62px !important; --d: 96px !important; }
+        #pads [data-key='KeyJ'] { --x: 102px !important; --y: 14px !important; --d: 80px !important; }
+        #pads [data-key='KeyK'] { --x: 98px !important; --y: 122px !important; --d: 78px !important; }
+        #pads [data-key='KeyF'] { --x: 14px !important; --y: 172px !important; --d: 70px !important; }
         #again { bottom: 38%; }
         #call { padding: 0 16px; box-sizing: border-box; }
       }
@@ -85,7 +85,7 @@
     <div class="touch-only">
       <div id="stick"><div class="base"><div class="knob"></div></div></div>
       <div id="pads">
-        <button class="dash" data-key="ShiftLeft" style="--x: 20px; --y: 58px; --d: 90px">Dash</button>
+        <button class="dash" data-key="ShiftLeft" style="--x: 14px; --y: 54px; --d: 98px">Jump<br />Dash</button>
         <button data-key="KeyJ" data-slide style="--x: 124px; --y: 20px; --d: 86px">Light</button>
         <button class="heavy" data-key="KeyK" data-slide style="--x: 108px; --y: 126px; --d: 82px">Heavy</button>
         <button data-key="KeyF" style="--x: 212px; --y: 82px; --d: 76px">Guard</button>
@@ -113,10 +113,10 @@
             <h2>Move and attack</h2>
             <dl>
               <dt>Left thumb</dt><dd>Move; the stick appears where you touch</dd>
-              <dt>Dash</dt><dd>Tap to dash, hold to sprint or boost</dd>
-              <dt>Dash, swipe up</dt><dd>Jump; hold for height. Again in the air: fly, then climb</dd>
-              <dt>Dash, swipe down</dt><dd>Sink while flying; flick to dive</dd>
-              <dt>Slide off Dash</dt><dd>Onto Light or Heavy: a rush, from the side the stick points. Gets round a held guard</dd>
+              <dt>Jump / Dash</dt><dd>Stick at rest: jump, hold for height. Again in the air: fly, then hold to climb</dd>
+              <dt>Stick pushed</dt><dd>The same button dashes that way; hold to sprint or boost</dd>
+              <dt>Swipe down on it</dt><dd>Sink while flying; flick to dive. Swiping up in a dash leaps</dd>
+              <dt>Slide off it</dt><dd>Onto Light or Heavy: a rush, from the side the stick points. Gets round a held guard</dd>
               <dt>Light</dt><dd>Up to 5 hits: two punches, three kicks</dd>
               <dt>Heavy</dt><dd>Goes through guard; after 2 hits in a row it tosses them</dd>
               <dt>Dash in a light rush</dt><dd>Feint: tap again early to break off into another dash</dd>

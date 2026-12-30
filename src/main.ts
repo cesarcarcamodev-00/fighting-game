@@ -1,6 +1,6 @@
 import { Vector3, WebGLRenderer } from 'three';
 import { Sfx } from './audio/sfx';
-import { BODY_BLOWS, DT, HEAVIES, LINK, MATCH, MOVES } from './config/tuning';
+import { BODY_BLOWS, DT, HEAVIES, LINK, MATCH, MOVE, MOVES } from './config/tuning';
 import { Input } from './core/input';
 import { TouchControls } from './core/touch';
 import { linkOpen } from './helpers/link';
@@ -74,7 +74,16 @@ const touch = new TouchControls(
     if (active) input.locked = true;
     showMode();
   },
-  { pause: () => menu.show(), rematch },
+  {
+    pause: () => menu.show(),
+    rematch,
+    mustDash() {
+      const [me, foe] = world.fighters;
+      const caught = me.state === 'hit' || me.state === 'launched';
+      const chasing = me.chaseReady || me.linkWait || me.linkAge >= 0;
+      return caught || chasing || (foe.exposed && me.pos.distanceTo(foe.pos) < MOVE.dodgeRange);
+    },
+  },
 );
 touch.detect();
 

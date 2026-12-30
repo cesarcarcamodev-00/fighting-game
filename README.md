@@ -20,15 +20,15 @@ Run `npm run dev:phone` and open the "Network" address it prints on a phone on t
 | --- | --- |
 | Left thumb | Move |
 | Light, Heavy, Guard | Tap, or hold Guard |
-| Dash | Tap to dash, hold to sprint or boost |
-| Dash, swipe up | Jump, straight up if the stick is at rest. Again in the air to fly, then hold to climb |
-| Dash, swipe down | Sink; a quick flick dives |
+| Jump / Dash, stick at rest | Jump, hold for height. Again in the air to fly, then hold to climb |
+| Jump / Dash, stick pushed | Dash that way, hold to sprint or boost. Swipe up during it to leap |
+| Jump / Dash, swipe down | Sink; a quick flick dives |
 | Heavy, swipe down | Aims a toss into the ground |
-| Slide from Dash onto Light or Heavy | Rush attack, from the side the stick points |
+| Slide from Jump / Dash onto Light or Heavy | Rush attack, from the side the stick points |
 
-A button glows when it is the moment to press it: Heavy to toss, Dash to chase.
+A button glows when it is the moment to press it: Heavy to toss, Jump / Dash to chase.
 
-The dash starts on touch and the swipe then changes it, so vanishes and escapes keep their timing.
+When only a dash makes sense, such as dodging a strike, escaping a combo or chasing a toss, the button dashes even with the stick at rest.
 
 ## Movement
 
