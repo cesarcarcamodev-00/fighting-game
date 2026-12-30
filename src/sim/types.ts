@@ -93,7 +93,7 @@ export interface SimEvent {
   /** How many chases have been linked so far. */
   loops?: number;
   /** A vanish that answered a chase. */
-  counter?: boolean;
+  turned?: boolean;
   /** Which building came down. */
   building?: number;
   /** Share of its effect an ending had, having been used before. */

@@ -346,7 +346,7 @@ const present = (event: SimEvent) => {
       effects.shockwave(pos, dir, views[who].energy, 2);
       sfx.vanish(from);
       slowmo = 0.4;
-      hud.callout(event.counter ? 'COUNTER' : event.escape ? 'ESCAPE' : 'VANISH', '#c9a7ff');
+      hud.callout(event.turned ? 'COUNTER' : event.escape ? 'ESCAPE' : 'VANISH', '#c9a7ff');
       break;
     case 'land':
       effects.dust(pos, Math.round(4 + power * 14));

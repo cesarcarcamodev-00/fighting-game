@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { AIR_MOVES, CHASE, CITY, COMBO, COUNTER, CRASH, ESCAPE, GRAB_STEAL, HEAVIES, JUGGLE, KNOCKDOWN, LIGHTS, LINK, MOVES, RUSH, SIDESTEP, STALE, STANCE, TOSS } from '../config/tuning';
+import { AIR_MOVES, CHASE, CITY, COMBO, COUNTER, CRASH, ESCAPE, GRAB_STEAL, HEAVIES, JUGGLE, KNOCKDOWN, LIGHTS, MOVES, RUSH, SIDESTEP, STALE, STANCE, TOSS } from '../config/tuning';
 import { centerOf, flatDistance, forwardOf, isFacing } from '../helpers/spatial';
 import { floorAt, type Wall } from '../helpers/arena';
 import { GRABS, SCRIPTS } from '../helpers/grab';
@@ -94,7 +94,7 @@ export class World implements FighterHost {
   private counterChase(def: Fighter, att: Fighter) {
     if (att.state !== 'chase' || def.state !== 'launched') return;
     if (!def.escapeReady || def.escapeAge !== 0 || def.broken || def.stance <= STANCE.counter) return;
-    def.dashBuffer = 0;
+    def.dropDash();
     att.chaseReady = false;
     att.dropLinks();
     this.vanish(def, att, STANCE.counter, true);
@@ -366,7 +366,7 @@ export class World implements FighterHost {
   }
 
   /** Reappear behind the attacker, who is left mid-swing. */
-  private vanish(def: Fighter, att: Fighter, cost: number, counter = false) {
+  private vanish(def: Fighter, att: Fighter, cost: number, turned = false) {
     const from = centerOf(def.pos);
     def.stance -= cost;
     def.escapeReady = false;
@@ -380,6 +380,6 @@ export class World implements FighterHost {
     att.vel.set(0, 0, 0);
     att.setState('stagger', cost === STANCE.escape ? STANCE.escapeOpening : STANCE.vanishOpening);
     this.hitstop = 8;
-    this.emit({ type: 'vanish', pos: from, dir: forwardOf(att.yaw), power: 0.7, who: def.index, escape: cost === STANCE.escape, counter });
+    this.emit({ type: 'vanish', pos: from, dir: forwardOf(att.yaw), power: 0.7, who: def.index, escape: cost === STANCE.escape, turned });
   }
 }

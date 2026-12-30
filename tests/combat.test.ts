@@ -588,7 +588,7 @@ describe('escapes and links', () => {
     const [me, foe] = world.fighters;
     foe.hp = 1e6;
     loop(900, 'heavy', 0, () => ({ dashPressed: me.state === 'chase' && me.frame === 6 }));
-    expect(log.some((e) => e.counter)).toBe(true);
+    expect(log.some((e) => e.turned)).toBe(true);
     expect(me.loops).toBe(0);
   });
 
@@ -598,7 +598,7 @@ describe('escapes and links', () => {
     let i = 0;
     // Mashing starts before the chase does, as a panicked hand would.
     loop(900, 'heavy', 0, () => ({ dashPressed: foe.state === 'launched' && i++ % gap === 0 && foe.frame < 8 }));
-    expect(log.some((e) => e.counter)).toBe(false);
+    expect(log.some((e) => e.turned)).toBe(false);
   });
 
   it('lets the victim out of a light loop with a timed escape', () => {

@@ -189,6 +189,11 @@ export class Fighter {
     this.dashBuffer = CHASE.maxFrames;
   }
 
+  /** The press was spent on a counter, so no dash follows from it. */
+  dropDash() {
+    this.dashBuffer = 0;
+  }
+
   /** In the wind-up of something, so a hit now counts as a counter. */
   get exposed() {
     return this.state === 'attack' && this.frame < MOVES[this.move].startup;

@@ -1,4 +1,4 @@
-import { LINK, MOVE, MOVES } from '../config/tuning';
+import { MOVE, MOVES } from '../config/tuning';
 import type { Fighter } from '../sim/fighter';
 import type { Intent, SimEvent } from '../sim/types';
 

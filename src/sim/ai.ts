@@ -48,6 +48,11 @@ export class Ai {
     }
     // Thrown: the better the fighter, the sooner they look for a way out.
     if (me.state === 'launched') {
+      // One dash as they fly in, when it is quick enough to see it.
+      if (foe.state === 'chase') {
+        intent.dashPressed = foe.frame === 6 && Math.random() < 0.35 * skill;
+        return intent;
+      }
       if (me.frame > CHASE.escapeAt && Math.random() < 0.05 * skill) {
         if (Math.random() < 0.5) intent.dashPressed = true;
         else intent.guardPressed = intent.guardHeld = true;
@@ -72,11 +77,6 @@ export class Ai {
     // Times a heavy to meet them as they stand up.
     if (foe.state === 'getup' && foe.frame <= 2 && me.state === 'idle' && gap < 3) {
       intent.heavyPressed = Math.random() < 0.2 * skill;
-    }
-    // One dash as they fly in, when it is quick enough to see it.
-    if (foe.state === 'chase' && me.state === 'launched') {
-      intent.dashPressed = foe.frame === 6 && Math.random() < 0.35 * skill;
-      return intent;
     }
     // Not always at once, so the other side cannot time the counter by heart.
     if (me.linkWait || me.linkAge >= 0) {
