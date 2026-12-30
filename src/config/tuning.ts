@@ -102,6 +102,18 @@ export const MOVE = {
   diveSteer: 16,
 };
 
+/** A dash tapped twice follows the opponent, if they are near. */
+export const TRACK = {
+  /** Most frames between the two presses. */
+  window: 18,
+  /** Farthest the opponent can be. */
+  reach: 14,
+  /** Longest it follows. */
+  frames: 28,
+  /** Radians per second it bends after them. */
+  turn: 9,
+};
+
 /** Running on the sides of buildings, and leaving them. */
 export const WALL = {
   /** Speed along the face. */

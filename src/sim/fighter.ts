@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { AIR_MOVES, ARENA, CHASE, CITY, COMBO, COUNTER, CRASH, DELAY, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, WALL, type MoveId } from '../config/tuning';
+import { AIR_MOVES, ARENA, CHASE, CITY, COMBO, COUNTER, CRASH, DELAY, DT, ESCAPE, FPS, HEAVIES, LIGHTS, LINK, MOVE, MOVES, RESOURCES, RUSH, SIDESTEP, STANCE, TRACK, WALL, type MoveId } from '../config/tuning';
 import { approachAt, planApproach, type Approach } from '../helpers/approach';
 import { floorAt, pushOut, type Wall } from '../helpers/arena';
 import { SCRIPTS, type Spot } from '../helpers/grab';
@@ -119,6 +119,14 @@ export class Fighter {
   offWall = 0;
   /** The running dash is the long one off a wall. */
   pounce = false;
+  /** Frames since dash was last pressed. */
+  private tapGap = 999;
+  /** Quick presses in a row, so that mashing does not count as a double tap. */
+  private taps = 0;
+  /** The buffered dash is the second of two quick presses. */
+  private twice = false;
+  /** The running dash follows the opponent. */
+  tracking = false;
   readonly orbit = { side: 1, angle: 0, arc: 0, radius: 0, height: 0 };
   /** Direction held on the ground plane, for moves that pick a side. */
   readonly wish = new Vector3();
@@ -153,7 +161,9 @@ export class Fighter {
     this.crashed = false;
     this.contact = this.wallSpent = -1;
     this.offWall = this.wallAlong = 0;
-    this.pounce = false;
+    this.pounce = this.twice = this.tracking = false;
+    this.tapGap = 999;
+    this.taps = 0;
     this.wallNormal.set(0, 0, 0);
     this.setState('idle');
   }
@@ -235,6 +245,9 @@ export class Fighter {
     if (intent.heavyPressed) this.heavyBuffer = keep;
     if (intent.dashPressed) {
       this.dashBuffer = BUFFER;
+      this.taps = this.tapGap <= TRACK.window ? this.taps + 1 : 1;
+      this.twice = this.taps === 2;
+      this.tapGap = 0;
       this.tryLink();
       if (this.state === 'hit' || this.state === 'launched') {
         // One deliberate press, not mashing, slips out of a combo.
@@ -247,7 +260,10 @@ export class Fighter {
       this.jumpBuffer = BUFFER;
       this.hop = intent.hop;
       // A swiped jump replaces the dash its touch began, even when both arrive on one frame.
-      if (intent.hop) this.dashBuffer = 0;
+      if (intent.hop) {
+        this.dashBuffer = 0;
+        this.tapGap = 999;
+      }
     }
     if (intent.divePressed && !this.grounded) this.diveBuffer = BUFFER;
     if (intent.guardPressed) {
@@ -264,6 +280,7 @@ export class Fighter {
     this.guardAge++;
     this.guardGap++;
     this.dashGap++;
+    this.tapGap++;
     this.pursuit--;
     this.escapeAge++;
     this.escapeGap++;
@@ -577,18 +594,21 @@ export class Fighter {
     }
     this.dashBuffer = 0;
     // Off a wall the dash is faster and farther, and still goes where it is steered.
-    const pounce = this.offWall > 0;
+    const tracking = this.canTrack(foe);
+    const pounce = this.offWall > 0 || (tracking && this.state === 'dash' && this.pounce);
+    this.twice = false;
     this.offWall = 0;
-    wishOf(intent, this.dashDir);
+    if (tracking) this.dashDir.subVectors(foe.pos, this.pos);
+    else wishOf(intent, this.dashDir);
     // A stick still held toward the wall just left does not send the dash back into it.
-    if (pounce && this.dashDir.dot(this.wallNormal) < -WALL.into) this.dashDir.set(0, 0, 0);
+    if (!tracking && pounce && this.dashDir.dot(this.wallNormal) < -WALL.into) this.dashDir.set(0, 0, 0);
     // With no direction held, a dash closes on the opponent, or dodges back from a blow on its way.
     if (this.dashDir.lengthSq() < 0.01) {
       this.dashDir.subVectors(foe.pos, this.pos);
       if (foe.exposed && this.dashDir.length() < MOVE.dodgeRange) this.dashDir.negate().setY(0);
     }
     // From the ground, only a clear upward aim leaves it.
-    if (this.grounded && !pounce && this.dashDir.y < 0.35) this.dashDir.y = 0;
+    if (this.grounded && !tracking && this.dashDir.y < 0.35) this.dashDir.y = 0;
     if (this.dashDir.lengthSq() < 0.01) this.dashDir.copy(forwardOf(this.yaw));
     this.dashDir.normalize();
     if (this.dashDir.y > 0.2) this.grounded = false;
@@ -596,11 +616,17 @@ export class Fighter {
     this.vanishReady = this.dashGap > COUNTER.vanishLockout;
     this.dashGap = 0;
     this.jumpRising = false;
-    this.setState('dash', pounce ? WALL.pounceFrames : MOVE.dashFrames);
+    this.setState('dash', tracking ? TRACK.frames : pounce ? WALL.pounceFrames : MOVE.dashFrames);
     this.pounce = pounce;
+    this.tracking = tracking;
     if (pounce) this.flying = false;
     this.host.emit({ type: 'dash', pos: centerOf(this.pos), dir: this.dashDir.clone(), power: 0.4, who: this.index });
     return true;
+  }
+
+  private canTrack(foe: Fighter) {
+    // Breaking out of a toss is never a follow.
+    return this.twice && this.state !== 'launched' && this.pos.distanceTo(foe.pos) <= TRACK.reach;
   }
 
   private updateDash(intent: Intent, foe: Fighter) {
@@ -608,19 +634,27 @@ export class Fighter {
     const wish = wishOf(intent);
     if (this.grounded) wish.y = 0;
     if (this.pounce && wish.dot(this.wallNormal) < -WALL.into) wish.set(0, 0, 0);
-    if (wish.lengthSq() > 0.2) turnToward(this.dashDir, wish.normalize(), MOVE.dashTurn * DT);
-    this.vel.copy(this.dashDir).multiplyScalar((this.pounce ? WALL.pounceSpeed : MOVE.dashSpeed) * (1 - t * t * 0.5));
+    let arrived = false;
+    if (this.tracking) {
+      const to = foe.pos.clone().sub(this.pos);
+      if (this.grounded && to.y < 1) to.y = 0;
+      arrived = to.length() <= CHASE.distance + 0.2;
+      if (!arrived) turnToward(this.dashDir, to.normalize(), TRACK.turn * DT);
+      if (this.dashDir.y > 0.2) this.grounded = false;
+    } else if (wish.lengthSq() > 0.2) turnToward(this.dashDir, wish.normalize(), MOVE.dashTurn * DT);
+    this.vel.copy(this.dashDir).multiplyScalar((this.pounce ? WALL.pounceSpeed : MOVE.dashSpeed) * (arrived ? 0 : 1 - t * t * 0.5));
     if (intent.lockOn) this.faceFoe(foe, 0.3);
     else if (Math.hypot(this.dashDir.x, this.dashDir.z) > 0.2) {
       this.yaw = lerpAngle(this.yaw, yawOf(this.dashDir.x, this.dashDir.z), 0.3);
     }
     if (this.frame >= MOVE.dashStrikeAt && this.tryAttack(foe)) return;
     // Everything cancels the back half of a dash, another dash included.
-    if (this.frame >= MOVE.dashChainAt && this.tryDash(intent, foe)) return;
+    // A second quick tap does not wait, so that it can turn the first into a follow.
+    if ((this.frame >= MOVE.dashChainAt || (this.canTrack(foe) && !this.tracking)) && this.tryDash(intent, foe)) return;
     if (this.frame > 3 && this.tryJump(intent)) return;
     if (!this.grounded && this.diveBuffer > 0) return this.startDive();
-    if (this.frame < this.duration) return;
-    if (intent.dashHeld && wishOf(intent).lengthSq() > 0.01) this.setState('boost');
+    if (this.frame < this.duration && !arrived) return;
+    if (intent.dashHeld && !arrived && wishOf(intent).lengthSq() > 0.01) this.setState('boost');
     else {
       this.vel.multiplyScalar(0.6);
       this.setState('idle');
