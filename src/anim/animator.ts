@@ -97,10 +97,15 @@ const grabbedClips: Key[][] = [
   ],
 ];
 
+/** Frame of a slip on which the flip is over and the feet are skidding. */
+export const SLIDE_AT = 11;
+// A sliding side flip: turn over low to the side, then skid out of it into the next blow.
 const sidestepKeys: Key[] = [
-  { frame: 0, pose: M.slipL },
-  { frame: 7, pose: M.aerialL, ease: easeOut },
-  { frame: 12, pose: M.aerialL },
+  { frame: 0, pose: M.landSoft },
+  { frame: 3, pose: M.tuck, ease: easeOut },
+  { frame: 8, pose: M.tuck },
+  { frame: SLIDE_AT, pose: M.skidL, ease: easeOut },
+  { frame: 16, pose: M.skidL },
   { frame: SIDESTEP.frames, pose: M.coiledL },
 ];
 const sidestepClips = {
@@ -282,7 +287,7 @@ export class Animator {
       // Driven into the floor out of a grab, they go straight down with no flip.
       this.whirl(0, -1, 0.7);
     } else if (f.state === 'sidestep') {
-      this.whirl(2, f.orbit.side > 0 ? 1 : -1, (SIDESTEP.frames - 2) / 60);
+      this.whirl(2, f.orbit.side > 0 ? 1 : -1, SLIDE_AT / 60);
     } else if (f.state === 'vanish') {
       this.whirl(1, 1, 0.12);
     }
@@ -566,6 +571,8 @@ export class Animator {
     // Somersaults curl up through the middle of the turn.
     if (s.axis === 0 && f.state !== 'launched') mixPose(this.pose, this.pose, M.tuck, Math.min(1, arc * 1.5));
     this.pose[s.axis] += easeInOut(t) * 0.5 * s.turns * Math.PI * 2 + t * 0.5 * s.turns * Math.PI * 2;
-    if (f.grounded && (f.state === 'dash' || f.state === 'sidestep')) this.hop = arc * 0.75;
+    if (f.grounded && f.state === 'dash') this.hop = arc * 0.75;
+    // Kept low, so that it reads as travel to the side and not as a leap.
+    if (f.grounded && f.state === 'sidestep') this.hop = arc * 0.55;
   }
 }

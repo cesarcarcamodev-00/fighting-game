@@ -376,3 +376,23 @@ export const coiledL = body({
   kneeR: [1.25, 0, 0],
   footR: [-0.4, 0, 0],
 });
+
+// --- Sliding out of a blow's way, to the fighter's left
+/** Low and laid back, the leading leg stretched out and the other folded under. */
+export const skidL = body({
+  root: [0.05, 0, 0.5],
+  hips: [0, -0.2, 0],
+  spine: [0.25, 0, -0.1],
+  chest: [0.15, 0, -0.1],
+  neck: [-0.1, 0.2, -0.25],
+  shoulderL: [-0.9, 0, 0.55],
+  elbowL: [-0.9, 0, 0],
+  shoulderR: [0.15, 0, -1.0],
+  elbowR: [-0.4, 0, 0],
+  hipL: [-0.35, 0, 0.75],
+  kneeL: [0.15, 0, 0],
+  footL: [0.2, 0, 0],
+  hipR: [-1.45, 0, -0.2],
+  kneeR: [2.05, 0, 0],
+  footR: [-0.35, 0, 0],
+});

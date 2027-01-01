@@ -1,5 +1,5 @@
 import { AdditiveBlending, Mesh, MeshBasicMaterial, RingGeometry, SphereGeometry, Vector3, type Scene } from 'three';
-import { Animator } from '../anim/animator';
+import { Animator, SLIDE_AT } from '../anim/animator';
 import { Rig } from '../anim/rig';
 import { MOVES, SIDESTEP, type MoveId, HEAVIES } from '../config/tuning';
 import type { Palette } from '../helpers/mannequin';
@@ -93,6 +93,8 @@ export class FighterView {
     this.rig.apply(pose, f.grounded, hop, dt, ride);
     this.stepped = footfall && f.grounded;
     if (this.stepped && f.vel.length() > 8) effects.dust(this.position, f.state === 'boost' ? 3 : 1);
+    // Feet skidding through a slide.
+    if (f.state === 'sidestep' && f.frame >= SLIDE_AT && f.grounded) effects.dust(this.position, 1);
     for (const sash of this.sashes) sash.update(dt);
 
     const flashing = f.state === 'hit' && f.frame < 3;
