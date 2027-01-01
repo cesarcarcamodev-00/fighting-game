@@ -43,7 +43,8 @@ export class TouchControls {
     addEventListener('pointerdown', (e) => e.pointerType === 'touch' && e.isPrimary && this.reset(), true);
 
     this.zone.addEventListener('pointerdown', (e) => {
-      // A newer finger takes the stick over.
+      // A newer finger takes the stick over, from the middle.
+      this.releaseStick();
       this.thumb = e.pointerId;
       this.origin = { x: e.clientX, y: e.clientY };
       this.base.style.left = `${e.clientX}px`;
@@ -77,6 +78,15 @@ export class TouchControls {
     };
     addEventListener('pointerup', lift);
     addEventListener('pointercancel', lift);
+    // Phones sometimes take a touch over without saying it lifted, which leaves the stick pushed.
+    this.zone.addEventListener('lostpointercapture', (e) => e.pointerId === this.thumb && this.releaseStick());
+    const emptied = (e: TouchEvent) => e.touches.length === 0 && this.reset();
+    addEventListener('touchend', emptied);
+    addEventListener('touchcancel', emptied);
+    addEventListener('blur', () => this.reset());
+    document.addEventListener('visibilitychange', () => this.reset());
+    // A held thumb must not become a long press or a page gesture, which would steal the touch.
+    for (const held of [this.zone, ...this.pads]) held.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
 
     document.querySelector('#pause')!.addEventListener('click', () => actions.pause());
     this.again.addEventListener('click', () => actions.rematch());
