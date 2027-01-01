@@ -530,6 +530,7 @@ renderer.setAnimationLoop((now: number) => {
     const offset = session?.offsets[i];
     if (offset) f.prevPos.add(offset);
     if (offset) f.pos.add(offset);
+    views[i].tells = i !== seat;
     views[i].update(f, floorAt(world.city, f.pos.x, f.pos.z, f.pos.y + 0.1), frozen ? 1 : alpha, frozen ? 0.0001 : dt * scale, world.hitstop > 0 && struck, effects);
     if (offset) f.prevPos.sub(offset);
     if (offset) f.pos.sub(offset);
