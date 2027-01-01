@@ -1,5 +1,5 @@
 import { AdditiveBlending, Mesh, MeshBasicMaterial, RingGeometry, SphereGeometry, Vector3, type Scene } from 'three';
-import { Animator, SLIDE_AT } from '../anim/animator';
+import { Animator, TWIST_END } from '../anim/animator';
 import { Rig } from '../anim/rig';
 import { MOVES, SIDESTEP, type MoveId, HEAVIES } from '../config/tuning';
 import type { Palette } from '../helpers/mannequin';
@@ -54,6 +54,9 @@ export class FighterView {
   /** Where the body was last frame. */
   private wake = new Vector3();
 
+  /** Marks the wind-up of a heavy. Off for the player's own fighter, who has nothing to read there. */
+  tells = true;
+
   constructor(scene: Scene, palette: Palette, readonly energy: number) {
     this.rig = new Rig(palette);
     const { group, joints } = this.rig.body;
@@ -93,8 +96,8 @@ export class FighterView {
     this.rig.apply(pose, f.grounded, hop, dt, ride);
     this.stepped = footfall && f.grounded;
     if (this.stepped && f.vel.length() > 8) effects.dust(this.position, f.state === 'boost' ? 3 : 1);
-    // Feet skidding through a slide.
-    if (f.state === 'sidestep' && f.frame >= SLIDE_AT && f.grounded) effects.dust(this.position, 1);
+    // Feet meeting the ground again after the twist.
+    if (f.state === 'sidestep' && f.frame === TWIST_END && f.grounded) effects.dust(this.position, 1);
     for (const sash of this.sashes) sash.update(dt);
 
     const flashing = f.state === 'hit' && f.frame < 3;
@@ -107,7 +110,7 @@ export class FighterView {
     else material.emissive.setRGB(this.phase * 1.4, 0, this.phase * 0.06);
 
     this.updateAura(f, floor);
-    if (f.state === 'attack' && f.telegraph && f.frame < TELL_FRAMES) {
+    if (this.tells && f.state === 'attack' && f.telegraph && f.frame < TELL_FRAMES) {
       // At the eyes: the fist is hidden behind the body during the wind-up.
       const eyes = this.rig.body.joints.neck.localToWorld(new Vector3(0.05, 0.2, 0.17));
       effects.glint(eyes, PHASE_RED, 0.25 + 0.75 * Math.sin((Math.PI * (f.frame + alpha)) / TELL_FRAMES));

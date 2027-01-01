@@ -377,22 +377,35 @@ export const coiledL = body({
   footR: [-0.4, 0, 0],
 });
 
-// --- Sliding out of a blow's way, to the fighter's left
-/** Low and laid back, the leading leg stretched out and the other folded under. */
-export const skidL = body({
-  root: [0.05, 0, 0.5],
-  hips: [0, -0.2, 0],
-  spine: [0.25, 0, -0.1],
-  chest: [0.15, 0, -0.1],
-  neck: [-0.1, 0.2, -0.25],
-  shoulderL: [-0.9, 0, 0.55],
-  elbowL: [-0.9, 0, 0],
-  shoulderR: [0.15, 0, -1.0],
-  elbowR: [-0.4, 0, 0],
-  hipL: [-0.35, 0, 0.75],
+// --- Butterfly twist, out of a blow's way
+/** The dip before it: chest down and arms flung back, ready to throw the body round. */
+export const twistLoad = body({
+  root: [0.75, 0, 0],
+  spine: [0.25, 0, 0],
+  neck: [-0.4, 0, 0],
+  shoulderL: [0.4, 0, 1.2],
+  elbowL: [-0.3, 0, 0],
+  shoulderR: [0.4, 0, -1.2],
+  elbowR: [-0.3, 0, 0],
+  hipL: [-1.2, 0, 0.35],
+  kneeL: [1.3, 0, 0],
+  hipR: [-0.7, 0, -0.3],
+  kneeR: [1.0, 0, 0],
+});
+/** Laid flat, face down, back arched: arms pulled in to turn fast, legs straight and split behind. */
+export const twistFlat = body({
+  root: [1.45, 0, 0],
+  spine: [-0.15, 0, 0],
+  chest: [-0.2, 0, 0],
+  neck: [-0.45, 0, 0],
+  shoulderL: [-0.9, 0, 0.35],
+  elbowL: [-1.7, 0, 0],
+  shoulderR: [-0.9, 0, -0.35],
+  elbowR: [-1.7, 0, 0],
+  hipL: [0.25, 0, 0.55],
   kneeL: [0.15, 0, 0],
-  footL: [0.2, 0, 0],
-  hipR: [-1.45, 0, -0.2],
-  kneeR: [2.05, 0, 0],
-  footR: [-0.35, 0, 0],
+  footL: [0.5, 0, 0],
+  hipR: [0.3, 0, -0.45],
+  kneeR: [0.25, 0, 0],
+  footR: [0.5, 0, 0],
 });
